@@ -51,6 +51,7 @@ project Aegis_Spark_Qemu is
         ("-nostartfiles",
          "-nostdlib",
          "-Wl,--gc-sections",
+         "-Wl,--no-warn-rwx-segments",
          "-Wl,-T," & Project'Project_Dir & "virt.ld",
          "-L" & Project'Project_Dir & "rts/lib",
          "-lgnat",

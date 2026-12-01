@@ -3,8 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "halos_c_logger.h"
-#include "halos_mailbox.h"
+#include "halos_c_logger.h"  // IWYU pragma: export
+#include "halos_mailbox.h"   // IWYU pragma: export
 
 #ifdef __cplusplus
 extern "C" {

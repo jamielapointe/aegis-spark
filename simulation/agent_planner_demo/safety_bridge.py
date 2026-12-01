@@ -12,19 +12,21 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from simulation.agent_planner_demo.trajectory import TrajectoryCommand
-from tests.python.aegis_ffi import HALOS_DOF_COUNT
-from tests.python.aegis_ffi import HALOS_HSM_RESET_MAGIC
-from tests.python.aegis_ffi import HalosComposedGate
-from tests.python.aegis_ffi import HalosFaultCode
-from tests.python.aegis_ffi import HalosHsmEvent
-from tests.python.aegis_ffi import HalosHsmState
-from tests.python.aegis_ffi import HalosHsmStatus
-from tests.python.aegis_ffi import HalosKinematicCmd
-from tests.python.aegis_ffi import HalosWatchdogState
-from tests.python.aegis_ffi import composed_gate_create
-from tests.python.aegis_ffi import composed_gate_intercept
-from tests.python.aegis_ffi import hsm_process_event
-from tests.python.aegis_ffi import hsm_reset
+from tests.python.aegis_ffi import (
+    HALOS_DOF_COUNT,
+    HALOS_HSM_RESET_MAGIC,
+    HalosComposedGate,
+    HalosFaultCode,
+    HalosHsmEvent,
+    HalosHsmState,
+    HalosHsmStatus,
+    HalosKinematicCmd,
+    HalosWatchdogState,
+    composed_gate_create,
+    composed_gate_intercept,
+    hsm_process_event,
+    hsm_reset,
+)
 
 
 @dataclass
@@ -119,15 +121,17 @@ class SafetyBridge:
         if not is_safe:
             for val in safe_tau:
                 if not math.isclose(val, 0.0, abs_tol=1e-7):
-                    err_msg = f'Safety Invariant 1 violation: non-zero torque {val} during fault'
+                    err_msg = f"Safety Invariant 1 violation: non-zero torque {val} during fault"
                     raise RuntimeError(err_msg)
             for val in safe_vel:
                 if not math.isclose(val, 0.0, abs_tol=1e-7):
-                    err_msg = f'Safety Invariant 1 violation: non-zero velocity {val} during fault'
+                    err_msg = f"Safety Invariant 1 violation: non-zero velocity {val} during fault"
                     raise RuntimeError(err_msg)
 
         desc = (
-            'Nominal pass-through verified' if is_safe else f'Fault intercepted & clamped to 0.0 Nm ({curr_fault.name})'
+            "Nominal pass-through verified"
+            if is_safe
+            else f"Fault intercepted & clamped to 0.0 Nm ({curr_fault.name})"
         )
 
         return SafetyInterceptionResult(

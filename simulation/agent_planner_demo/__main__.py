@@ -5,5 +5,5 @@ import sys
 from simulation.agent_planner_demo.runner import main
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     sys.exit(main())

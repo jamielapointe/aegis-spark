@@ -1,13 +1,29 @@
 # =============================================================================
-# aegis-spark .clangd — Synchronized with aegis_spark.gpr Default_Switches("C")
+# aegis-spark .clangd — Dual-Language ISO C23 & ISO C++23 LSP Configuration
+# Synchronized with aegis_spark_lib.gpr & CMake 4.5 CompilerWarnings.cmake
 # =============================================================================
 CompileFlags:
   CompilationDatabase: build/host-sim-debug
+  Remove:
+    - -xobjective-c++-header
+    - -xobjective-c++
+    - -specs=*
+
+Diagnostics:
+  UnusedIncludes: Strict
+  MissingIncludes: Strict
+
+Index:
+  Background: Build
+  StandardLibrary: Yes
+
+---
+If:
+  PathMatch: '.*\.[ch]$'
+CompileFlags:
   Add:
     - -xc
     - -std=c23
-    - -O3
-    - -g
     - -Wall
     - -Wextra
     - -Wpedantic
@@ -32,7 +48,26 @@ CompileFlags:
     - -Wundef
     - -Wswitch-enum
     - -ftrivial-auto-var-init=zero
-  Remove:
-    - -xobjective-c++-header
-    - -xobjective-c++
-    - -specs=*
+
+---
+If:
+  PathMatch: '.*\.cpp$'
+CompileFlags:
+  Add:
+    - -std=c++23
+    - -Wall
+    - -Wextra
+    - -Wpedantic
+    - -Werror
+    - -Wshadow
+    - -Wnon-virtual-dtor
+    - -Wold-style-cast
+    - -Wcast-align
+    - -Wunused
+    - -Woverloaded-virtual
+    - -Wconversion
+    - -Wsign-conversion
+    - -Wnull-dereference
+    - -Wdouble-promotion
+    - -Wformat=2
+    - -Wimplicit-fallthrough

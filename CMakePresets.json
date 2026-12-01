@@ -1,27 +1,64 @@
 {
-  "version": 10,
+  "$comment": [
+    "Pinned to CMakePresets Schema v11 because the CMake Tools extension (ms-vscode.cmake-tools) in VS Code and Antigravity IDE currently caps preset schema support at v11.",
+    "CMake 4.5+ diagnostics (CMD_STRICT, CMD_NON_TARGET_DIRECTIVE, CMD_INSTALL_ABSOLUTE_DESTINATION) are enforced in CMakeLists.txt via cmake_diagnostic(), while ${presetName} and environment.GTEST_BRIEF replace v12/v13-only fields.",
+    "Upgrade to Schema v13+ once CMake Tools adds upstream v13 support (migrate warnings.dev -> author/policy/strict/nonTargetDirective/installAbsoluteDestination, adopt ${configurePresetName}, and move GTEST_BRIEF to execution.testPassthroughArguments)."
+  ],
+  "version": 11,
   "cmakeMinimumRequired": {
-    "major": 3,
-    "minor": 28,
+    "major": 4,
+    "minor": 5,
     "patch": 0
   },
   "configurePresets": [
     {
       "name": "base",
       "hidden": true,
+      "description": "Shared Ninja generator, Schema v11 IDE-compatible warnings, header-set verification, and out-of-source build prefix",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
+      "installDir": "${sourceDir}/build/${presetName}/install",
+      "warnings": {
+        "dev": true,
+        "deprecated": true,
+        "uninitialized": true,
+        "unusedCli": true
+      },
+      "errors": {
+        "deprecated": true
+      },
       "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_COLOR_DIAGNOSTICS": "ON",
+        "CMAKE_CXX_SCAN_FOR_MODULES": "OFF",
+        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
         "BUILD_TESTING": "ON",
         "AEGIS_TARGET_MODE": "host_sim"
+      }
+    },
+    {
+      "name": "pixi-base",
+      "hidden": true,
+      "inherits": "base",
+      "description": "Inherits base when running inside an activated Pixi ($CONDA_PREFIX) shell",
+      "condition": {
+        "type": "notEquals",
+        "lhs": "$env{CONDA_PREFIX}",
+        "rhs": ""
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_PREFIX_PATH": "$env{CONDA_PREFIX}"
       }
     },
     {
       "name": "host-sim-debug",
       "inherits": "base",
       "displayName": "Host Simulation Debug",
-      "description": "Host-native simulation debug build with assertions and test suite enabled",
+      "description": "Host-native SIL simulation debug build with assertions and full test suite enabled",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "WARNINGS_AS_ERRORS": "ON"
@@ -31,7 +68,7 @@
       "name": "host-sim-asan",
       "inherits": "base",
       "displayName": "Host Simulation ASan/UBSan",
-      "description": "Host-native simulation with AddressSanitizer and UndefinedBehaviorSanitizer",
+      "description": "Host-native SIL simulation with AddressSanitizer and UndefinedBehaviorSanitizer",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ENABLE_SANITIZER_ADDRESS": "ON",
@@ -43,20 +80,66 @@
       "name": "host-release",
       "inherits": "base",
       "displayName": "Host Release",
-      "description": "Optimized release build",
+      "description": "Optimized host release build with SPDX 3.0.1 SBOM generation",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "BUILD_TESTING": "ON"
+        "BUILD_TESTING": "ON",
+        "CMAKE_INSTALL_SBOM_FORMATS": "spdx-3.0.1+json"
       }
     },
     {
       "name": "qemu-arm64",
       "inherits": "base",
       "displayName": "QEMU Virt ARM64 Emulation",
-      "description": "Bare-metal ARM64 QEMU virt target configuration with hardware MMIO",
+      "description": "Bare-metal ARM64 QEMU virt PIL target configuration with PL011 MMIO",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "AEGIS_TARGET_MODE": "qemu_virt"
+      }
+    },
+    {
+      "name": "dev-debug",
+      "inherits": "pixi-base",
+      "displayName": "Developer Debug",
+      "description": "Fast local Pixi debug preset for rapid Host SIL iteration",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "ci-debug",
+      "inherits": "pixi-base",
+      "displayName": "CI Debug (Clang + ASan + UBSan)",
+      "description": "Strict CI debug build with AddressSanitizer, UndefinedBehaviorSanitizer, and warnings as errors",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "ENABLE_SANITIZER_ADDRESS": "ON",
+        "ENABLE_SANITIZER_UNDEFINED": "ON",
+        "WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "dev-release",
+      "inherits": "pixi-base",
+      "displayName": "Developer Release (IPO + SPDX SBOM)",
+      "description": "Optimized Pixi release build with IPO/LTO and SPDX 3.0.1 JSON-LD SBOM emission",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ENABLE_IPO": "ON",
+        "CMAKE_INSTALL_SBOM_FORMATS": "spdx-3.0.1+json"
+      }
+    },
+    {
+      "name": "ci-tsan",
+      "inherits": "pixi-base",
+      "displayName": "CI ThreadSanitizer",
+      "description": "Concurrency verification build with ThreadSanitizer and warnings as errors",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "ENABLE_SANITIZER_THREAD": "ON",
+        "ENABLE_TSAN": "ON",
+        "WARNINGS_AS_ERRORS": "ON"
       }
     }
   ],
@@ -64,36 +147,74 @@
     {
       "name": "host-sim-debug",
       "configurePreset": "host-sim-debug",
-      "displayName": "Build Host Simulation Debug"
+      "displayName": "Build Host Simulation Debug",
+      "description": "Build targets for configure preset ${presetName}"
     },
     {
       "name": "host-sim-asan",
       "configurePreset": "host-sim-asan",
-      "displayName": "Build Host Simulation ASan"
+      "displayName": "Build Host Simulation ASan",
+      "description": "Build targets for configure preset ${presetName}"
     },
     {
       "name": "host-release",
       "configurePreset": "host-release",
-      "displayName": "Build Host Release"
+      "displayName": "Build Host Release",
+      "description": "Build targets for configure preset ${presetName}"
     },
     {
       "name": "qemu-arm64",
       "configurePreset": "qemu-arm64",
-      "displayName": "Build QEMU ARM64 Target"
+      "displayName": "Build QEMU ARM64 Target",
+      "description": "Build targets for configure preset ${presetName}"
+    },
+    {
+      "name": "dev-debug",
+      "configurePreset": "dev-debug",
+      "displayName": "Build Developer Debug",
+      "description": "Build targets for configure preset ${presetName}"
+    },
+    {
+      "name": "ci-debug",
+      "configurePreset": "ci-debug",
+      "displayName": "Build CI Debug",
+      "description": "Build targets for configure preset ${presetName}"
+    },
+    {
+      "name": "dev-release",
+      "configurePreset": "dev-release",
+      "displayName": "Build Developer Release",
+      "description": "Build targets for configure preset ${presetName}"
+    },
+    {
+      "name": "ci-tsan",
+      "configurePreset": "ci-tsan",
+      "displayName": "Build CI TSan",
+      "description": "Build targets for configure preset ${presetName}"
     }
   ],
   "testPresets": [
     {
-      "name": "host-sim-debug",
-      "configurePreset": "host-sim-debug",
-      "displayName": "Test Host Simulation Debug",
+      "name": "test-base",
+      "hidden": true,
+      "description": "Shared CTest JUnit XML reporting and GoogleTest brief output defaults",
+      "environment": {
+        "GTEST_BRIEF": "1"
+      },
       "output": {
-        "outputOnFailure": true
+        "outputOnFailure": true,
+        "outputJUnitFile": "${sourceDir}/build/${presetName}/junit.xml"
       },
       "execution": {
         "noTestsAction": "error",
         "stopOnFailure": false
-      },
+      }
+    },
+    {
+      "name": "host-sim-debug",
+      "inherits": "test-base",
+      "configurePreset": "host-sim-debug",
+      "displayName": "Test Host Simulation Debug",
       "filter": {
         "exclude": {
           "name": "^spark_formal_proof$"
@@ -102,32 +223,20 @@
     },
     {
       "name": "host-sim-asan",
+      "inherits": "test-base",
       "configurePreset": "host-sim-asan",
       "displayName": "Test Host Simulation ASan",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error",
-        "stopOnFailure": false
-      },
       "filter": {
         "include": {
-          "name": "^gtest_suite$"
+          "label": "^gtest$"
         }
       }
     },
     {
       "name": "host-release",
+      "inherits": "test-base",
       "configurePreset": "host-release",
       "displayName": "Test Host Release",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error",
-        "stopOnFailure": false
-      },
       "filter": {
         "exclude": {
           "name": "^spark_formal_proof$"
@@ -136,18 +245,61 @@
     },
     {
       "name": "qemu-arm64",
+      "inherits": "test-base",
       "configurePreset": "qemu-arm64",
       "displayName": "Test QEMU ARM64 Emulation",
-      "output": {
-        "outputOnFailure": true
-      },
+      "filter": {
+        "include": {
+          "name": "^qemu_smoke$"
+        }
+      }
+    },
+    {
+      "name": "dev-debug",
+      "inherits": "test-base",
+      "configurePreset": "dev-debug",
+      "displayName": "Test Developer Debug",
+      "filter": {
+        "exclude": {
+          "name": "^spark_formal_proof$"
+        }
+      }
+    },
+    {
+      "name": "ci-debug",
+      "inherits": "test-base",
+      "configurePreset": "ci-debug",
+      "displayName": "Test CI Debug",
+      "filter": {
+        "include": {
+          "label": "^gtest$"
+        }
+      }
+    },
+    {
+      "name": "dev-release",
+      "inherits": "test-base",
+      "configurePreset": "dev-release",
+      "displayName": "Test Developer Release",
+      "filter": {
+        "exclude": {
+          "name": "^spark_formal_proof$"
+        }
+      }
+    },
+    {
+      "name": "ci-tsan",
+      "inherits": "test-base",
+      "configurePreset": "ci-tsan",
+      "displayName": "Test CI TSan",
       "execution": {
+        "jobs": 1,
         "noTestsAction": "error",
         "stopOnFailure": false
       },
       "filter": {
         "include": {
-          "name": "^qemu_smoke$"
+          "label": "^gtest$"
         }
       }
     }
@@ -175,7 +327,7 @@
     {
       "name": "host-sim-asan",
       "displayName": "Host Simulation ASan Workflow",
-      "description": "Configure, build, and test host simulation ASan pipeline",
+      "description": "Configure, build, and test host simulation ASan/UBSan pipeline",
       "steps": [
         {
           "type": "configure",
@@ -188,6 +340,25 @@
         {
           "type": "test",
           "name": "host-sim-asan"
+        }
+      ]
+    },
+    {
+      "name": "host-release",
+      "displayName": "Host Release Workflow",
+      "description": "Configure, build, and test optimized host release pipeline",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "host-release"
+        },
+        {
+          "type": "build",
+          "name": "host-release"
+        },
+        {
+          "type": "test",
+          "name": "host-release"
         }
       ]
     },
@@ -207,6 +378,82 @@
         {
           "type": "test",
           "name": "qemu-arm64"
+        }
+      ]
+    },
+    {
+      "name": "dev-debug",
+      "displayName": "Developer Debug Workflow",
+      "description": "Configure, build, and test the Pixi dev-debug pipeline",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "dev-debug"
+        },
+        {
+          "type": "build",
+          "name": "dev-debug"
+        },
+        {
+          "type": "test",
+          "name": "dev-debug"
+        }
+      ]
+    },
+    {
+      "name": "ci-debug",
+      "displayName": "CI Debug Workflow",
+      "description": "Configure, build, and test the Pixi ci-debug ASan/UBSan pipeline",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "ci-debug"
+        },
+        {
+          "type": "build",
+          "name": "ci-debug"
+        },
+        {
+          "type": "test",
+          "name": "ci-debug"
+        }
+      ]
+    },
+    {
+      "name": "dev-release",
+      "displayName": "Developer Release Workflow",
+      "description": "Configure, build, and test the Pixi dev-release IPO + SBOM pipeline",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "dev-release"
+        },
+        {
+          "type": "build",
+          "name": "dev-release"
+        },
+        {
+          "type": "test",
+          "name": "dev-release"
+        }
+      ]
+    },
+    {
+      "name": "ci-tsan",
+      "displayName": "CI TSan Workflow",
+      "description": "Configure, build, and test the Pixi ci-tsan ThreadSanitizer pipeline",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "ci-tsan"
+        },
+        {
+          "type": "build",
+          "name": "ci-tsan"
+        },
+        {
+          "type": "test",
+          "name": "ci-tsan"
         }
       ]
     }

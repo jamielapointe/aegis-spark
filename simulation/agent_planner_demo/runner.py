@@ -12,8 +12,10 @@ from dataclasses import dataclass
 from rich.console import Console
 
 from simulation.agent_planner_demo.agent import TrajectoryPlannerAgent
-from simulation.agent_planner_demo.safety_bridge import SafetyBridge
-from simulation.agent_planner_demo.safety_bridge import SafetyInterceptionResult
+from simulation.agent_planner_demo.safety_bridge import (
+    SafetyBridge,
+    SafetyInterceptionResult,
+)
 from simulation.agent_planner_demo.telemetry import TelemetryDashboard
 from simulation.agent_planner_demo.trajectory import TrajectoryMode
 from tests.python.aegis_ffi import HalosHsmState
@@ -27,10 +29,12 @@ class SimulationConfig:
     rate_hz: float = 50.0
     adversarial_step: int = 40
     headless: bool = False
-    mode: str = 'all'
+    mode: str = "all"
 
 
-def _resolve_step_mode(step: int, config: SimulationConfig) -> tuple[TrajectoryMode, bool]:
+def _resolve_step_mode(
+    step: int, config: SimulationConfig
+) -> tuple[TrajectoryMode, bool]:
     """Determine trajectory mode and reset flag for the current step.
 
     Args:
@@ -40,10 +44,10 @@ def _resolve_step_mode(step: int, config: SimulationConfig) -> tuple[TrajectoryM
     Returns:
         Tuple of (TrajectoryMode, do_reset_bool).
     """
-    if config.mode == 'nominal':
+    if config.mode == "nominal":
         return TrajectoryMode.NOMINAL, False
 
-    if config.mode == 'adversarial':
+    if config.mode == "adversarial":
         if step == config.adversarial_step:
             return TrajectoryMode.ADVERSARIAL_TORQUE, False
         return TrajectoryMode.NOMINAL, False
@@ -120,38 +124,38 @@ def main(argv: list[str] | None = None) -> int:
         Exit code (0 on success).
     """
     parser = argparse.ArgumentParser(
-        description='Aegis-SPARK: AI Trajectory Planner & Safety Supervisor Demonstration',
+        description="Aegis-SPARK: AI Trajectory Planner & Safety Supervisor Demonstration",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
-        '--steps',
+        "--steps",
         type=int,
         default=100,
-        help='Total simulation steps to execute',
+        help="Total simulation steps to execute",
     )
     parser.add_argument(
-        '--rate-hz',
+        "--rate-hz",
         type=float,
         default=50.0,
-        help='Simulation execution rate in Hertz',
+        help="Simulation execution rate in Hertz",
     )
     parser.add_argument(
-        '--adversarial-step',
+        "--adversarial-step",
         type=int,
         default=40,
         help="Step index at which to inject adversarial attack in 'adversarial' mode",
     )
     parser.add_argument(
-        '--headless',
-        action='store_true',
+        "--headless",
+        action="store_true",
         default=False,
-        help='Disable interactive live alternate screen for CI / headless testing',
+        help="Disable interactive live alternate screen for CI / headless testing",
     )
     parser.add_argument(
-        '--mode',
-        choices=['nominal', 'adversarial', 'all'],
-        default='all',
-        help='Simulation scenario mode',
+        "--mode",
+        choices=["nominal", "adversarial", "all"],
+        default="all",
+        help="Simulation scenario mode",
     )
 
     args = parser.parse_args(argv if argv is not None else sys.argv[1:])
@@ -166,16 +170,16 @@ def main(argv: list[str] | None = None) -> int:
 
     console = Console()
     console.print(
-        f'[INFO] Initializing Aegis-SPARK AI Trajectory Planner Demo (steps={config.steps}, '
-        f'mode={config.mode}, rate={config.rate_hz}Hz, headless={config.headless})...'
+        f"[INFO] Initializing Aegis-SPARK AI Trajectory Planner Demo (steps={config.steps}, "
+        f"mode={config.mode}, rate={config.rate_hz}Hz, headless={config.headless})..."
     )
     results = run_simulation(config)
     console.print(
-        f'[SUCCESS] Simulation completed successfully ({len(results)} steps processed). '
-        'Zero safety gate invariant violations detected.'
+        f"[SUCCESS] Simulation completed successfully ({len(results)} steps processed). "
+        "Zero safety gate invariant violations detected."
     )
     return 0
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     sys.exit(main())

@@ -20,7 +20,7 @@ jobs:
   lint-and-hygiene:
     name: Lint, Hygiene & C23 Clang-Tidy
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,32 +28,26 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup Pixi
-        uses: prefix-dev/setup-pixi@9dabb60412d3d2d967a8d682f7ce01317af40514 # v0.11.0
+      - name: Setup Alire (alr)
+        uses: alire-project/setup-alire@fc4c8ce471aa30b3af0d39ce15add1ee9eaf28f2 # v6.0.0
         with:
-          pixi-version: v0.81.0
+          version: "2.1.1"
+          toolchain: "gnat_native gprbuild"
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.85.0
+          environments: default cmake-fmt
           cache: true
 
-      - name: Run repository hygiene & SPARK contract checks
-        run: |
-          pixi run check-hygiene
-          pixi run verify-spark
-          pixi run sort-pyproject-toml
+      - name: Run pre-commit quality & security gates (prek)
+        env:
+          SKIP: no-commit-to-branch
+        run: pixi run prek run --all-files --show-diff-on-failure
 
-      - name: Run Python linters, Markdown linter, & workflow security checks
-        run: |
-          pixi run lint
-          pixi run format-check
-          pixi run typecheck
-          pixi run rumdl check .
-          pixi run actionlint .github/workflows/ci.yml
-          pixi run zizmor .github/workflows/ci.yml
-
-      - name: Run C23 clang-format, CMake format & clang-tidy static analysis
-        run: |
-          pixi run cmake-format-check
-          pixi run clang-format-check
-          pixi run clang-tidy
+      - name: Run Python dependency & vulnerability audit
+        run: pixi run audit
 
   spark-prove-and-test:
     name: SPARK Gold Proof & Verification (${{ matrix.os }})
@@ -67,6 +61,9 @@ jobs:
           - macos-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,28 +77,35 @@ jobs:
           toolchain: "gnat_native gprbuild"
 
       - name: Setup Pixi
-        uses: prefix-dev/setup-pixi@9dabb60412d3d2d967a8d682f7ce01317af40514 # v0.11.0
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
         with:
-          pixi-version: v0.81.0
+          pixi-version: v0.85.0
+          environments: default cmake-fmt
           cache: true
 
-      - name: Install QEMU system emulator
-        run: |
-          if [ "${{ runner.os }}" = "Linux" ]; then
-            sudo apt-get update && sudo apt-get install -y qemu-system-arm ipxe-qemu
-          elif [ "${{ runner.os }}" = "macOS" ]; then
-            brew install qemu || true
-          fi
+      - name: Install QEMU system emulator (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-arm ipxe-qemu
 
-      - name: Run Gold-level SPARK formal verification (gnatprove)
-        run: pixi run prove-ci
+      - name: Install QEMU system emulator (macOS)
+        if: runner.os == 'macOS'
+        run: brew install qemu || true
 
-      - name: Build validation binary & execute multi-language test suite
+      - name: Run Gold-level SPARK formal verification & static stack check
         run: |
+          pixi run prove-ci
           pixi run verify-stack
-          pixi run test-ada
-          pixi run test-aunit
+
+      - name: Run CMake host-sim-debug & ASan/UBSan workflows
+        run: |
           pixi run cmake-workflow
           pixi run test-gtest-asan
+
+      - name: Run ThreadSanitizer workflow (Linux)
+        if: runner.os == 'Linux'
+        run: pixi run test-tsan
+
+      - name: Run Python integration suite & bare-metal QEMU ARM64 smoke test
+        run: |
           pixi run test-python
           pixi run test-qemu

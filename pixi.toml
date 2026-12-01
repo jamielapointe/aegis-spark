@@ -1,0 +1,142 @@
+[workspace]
+name = "aegis-spark"
+version = "0.1.0"
+description = "Formally verified SPARK Ada 2022 and ISO C23 robotics safety kernel (NVIDIA Halos pattern)"
+authors = ["Jamie LaPointe <jamielapointe@google.com>"]
+channels = ["conda-forge"]
+platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
+requires-pixi = ">=0.84.2"
+
+[activation.env]
+CC = "$CONDA_PREFIX/bin/clang"
+CXX = "$CONDA_PREFIX/bin/clang++"
+CCACHE_DIR = "$PIXI_PROJECT_ROOT/.cache/ccache"
+LLVM_COV = "$CONDA_PREFIX/bin/llvm-cov"
+LLVM_PROFDATA = "$CONDA_PREFIX/bin/llvm-profdata"
+PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/simulation"
+
+[dependencies]
+python = ">=3.15.2,<3.16"
+actionlint = ">=1.7.12"
+basedpyright = ">=1.40.2"
+ccache = ">=4.14.4"
+clang = ">=23.1.6"
+clang-tools = ">=23.1.6"
+clangxx = ">=23.1.6"
+cmake = ">=4.5.1,<5"
+compiler-rt = ">=23.1.6"
+deptry = ">=0.25.1"
+gtest = ">=1.18.0"
+hypothesis = ">=6.170.27"
+lld = ">=23.1.6"
+llvm-tools = ">=23.1.6"
+ninja = ">=1.13.2,<2"
+prek = ">=0.6.0"
+pytest = ">=9.2.0"
+pytest-benchmark = ">=5.3.1"
+pytest-cov = ">=7.1.0"
+pytest-randomly = ">=5.1.0"
+rich = ">=15.0.0"
+ruff = ">=0.17.6"
+rumdl = ">=0.3.10"
+tombi = ">=1.11.3"
+uv = ">=0.13.10"
+uv-build = ">=0.13.10,<0.14.0"
+zizmor = ">=1.33.1"
+
+[target.osx-arm64.dependencies]
+libcxx = ">=23.1.6"
+
+[pypi-dependencies]
+aegis-spark = { path = ".", editable = true }
+google-antigravity = ">=0.1.24"
+pip-audit = ">=2.10.1"
+ty = ">=1.0.0"
+
+[feature.cmake-fmt.dependencies]
+python = ">=3.14.10,<3.15"
+
+[feature.cmake-fmt.pypi-dependencies]
+gersemi = ">=0.29.2"
+
+[environments]
+default = { solve-group = "default" }
+cmake-fmt = { features = ["cmake-fmt"], no-default-feature = true }
+
+[tasks]
+# --- Formatting, Linting, Typechecking, Audits & Pre-Commit ---
+format = "ruff format ."
+format-check = "ruff format --check ."
+format-toml = "tombi format pixi.toml pyproject.toml alire.toml target/qemu-virt-aarch64/alire.toml .gitleaks.toml"
+format-toml-check = "tombi format --check pixi.toml pyproject.toml alire.toml target/qemu-virt-aarch64/alire.toml .gitleaks.toml && tombi lint pixi.toml pyproject.toml alire.toml target/qemu-virt-aarch64/alire.toml .gitleaks.toml"
+cmake-format = "pixi run -e cmake-fmt gersemi --in-place CMakeLists.txt cmake/"
+cmake-format-check = "pixi run -e cmake-fmt gersemi --check CMakeLists.txt cmake/"
+clang-format = "python scripts/ci/run_clang_format.py"
+clang-format-check = "python scripts/ci/run_clang_format.py --check"
+clang-tidy = "export PATH=\"$PATH:$HOME/.local/bin\" && python scripts/ci/run_clang_tidy.py"
+lint = "ruff check ."
+lint-fix = "ruff check --fix --exit-non-zero-on-fix ."
+typecheck = "basedpyright && ty check"
+audit = "deptry . && pip-audit --skip-editable"
+markdown-check = "rumdl check ."
+workflow-check = "actionlint && zizmor --strict-collection --min-severity=low .github/workflows/"
+check-hygiene = "python scripts/ci/agent_ci_hygiene.py"
+verify-spark = "python scripts/ci/verify_spark_contracts.py"
+verify-stack = { cmd = "python scripts/ci/verify_static_stack.py", depends-on = ["build"] }
+prek = "bash -c 'if [ $# -eq 0 ]; then exec prek run --all-files --show-diff-on-failure; else exec prek \"$@\"; fi' --"
+pre-commit = "bash -c 'if [ $# -eq 0 ]; then exec prek run --all-files --show-diff-on-failure; else exec prek \"$@\"; fi' --"
+
+# --- SPARK Ada 2022 & Bare-Metal Build / Proof ---
+build = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation"
+build-release = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --release"
+build-qemu = "export PATH=\"$PATH:$HOME/.local/bin\" && cd target/qemu-virt-aarch64 && alr --non-interactive exec -- gprbuild -P rts/rts.gpr && alr --non-interactive build"
+prove = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation && alr --non-interactive gnatprove --level=2 -j0"
+prove-ci = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation && alr --non-interactive gnatprove --level=4 --prover=cvc5,z3,altergo --warnings=error --report=all -j0"
+clean = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive clean && alr --non-interactive gnatprove --clean"
+
+# --- CMake 4.5+ Presets & Sanitizer Workflows ---
+cmake-configure = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --preset host-sim-debug"
+cmake-build = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --build --preset host-sim-debug"
+cmake-test = "export PATH=\"$PATH:$HOME/.local/bin\" && ctest --preset host-sim-debug"
+cmake-workflow = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --workflow --preset host-sim-debug"
+
+# --- Verification Suites & Simulation Demo ---
+test-ada = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation && ./bin/aegis_spark"
+test-aunit = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive exec -- gprbuild -P tests/aunit/aegis_spark_tests.gpr -XAEGIS_TARGET_MODE=host_sim && ./bin/aunit_runner"
+test-gtest = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --build --preset host-sim-debug --target aegis_spark_gtest && ctest --preset host-sim-debug -E '^(host_demo_verification|spark_formal_proof|aunit_test_suite|python_test_suite|qemu_smoke)$' --output-on-failure"
+test-gtest-asan = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --workflow --preset host-sim-asan"
+test-tsan = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --workflow --preset ci-tsan"
+test-python = "pytest tests/python -v --cov --cov-report=term-missing"
+test-hypothesis = "pytest tests/python/test_hypothesis_fuzz.py -v"
+test-qemu = "export PATH=\"$PATH:$HOME/.local/bin\" && python scripts/ci/run_qemu_smoke.py"
+demo-agent = "python -m simulation.agent_planner_demo"
+
+[tasks.test]
+depends-on = [
+  "prove",
+  "verify-spark",
+  "cmake-workflow",
+]
+
+[tasks.ci]
+depends-on = [
+  "check-hygiene",
+  "verify-spark",
+  "format-toml-check",
+  "cmake-format-check",
+  "clang-format-check",
+  "format-check",
+  "lint",
+  "typecheck",
+  "audit",
+  "markdown-check",
+  "workflow-check",
+  "clang-tidy",
+  "prove-ci",
+  "verify-stack",
+  "cmake-workflow",
+  "test-gtest-asan",
+  "test-tsan",
+  "test-python",
+  "test-qemu",
+]

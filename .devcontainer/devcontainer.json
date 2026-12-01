@@ -14,12 +14,12 @@
         "AdaCore.ada",
         "llvm-vs-code-extensions.vscode-clangd",
         "ms-vscode.cmake-tools",
-        "ms-vscode.cpptools",
         "charliermarsh.ruff",
-        "ms-python.mypy-type-checker"
+        "detachhead.basedpyright",
+        "tombi-toml.tombi"
       ]
     }
   },
   "remoteUser": "vscode",
-  "postCreateCommand": "pixi install && alr --non-interactive toolchain"
+  "postCreateCommand": "pixi install --all && alr --non-interactive toolchain --select gnat_native gprbuild"
 }

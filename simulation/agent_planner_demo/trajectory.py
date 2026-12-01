@@ -13,21 +13,21 @@ from enum import StrEnum
 class TrajectoryMode(StrEnum):
     """Trajectory generation and attack mode."""
 
-    NOMINAL = 'nominal'
-    ADVERSARIAL_TORQUE = 'adversarial_torque'
-    ADVERSARIAL_JERK = 'adversarial_jerk'
-    ADVERSARIAL_VELOCITY = 'adversarial_velocity'
-    ADVERSARIAL_POSITION = 'adversarial_position'
-    ADVERSARIAL_NON_FINITE = 'adversarial_non_finite'
-    ADVERSARIAL_STALE_WD = 'adversarial_stale_wd'
-    ALL = 'all'
+    NOMINAL = "nominal"
+    ADVERSARIAL_TORQUE = "adversarial_torque"
+    ADVERSARIAL_JERK = "adversarial_jerk"
+    ADVERSARIAL_VELOCITY = "adversarial_velocity"
+    ADVERSARIAL_POSITION = "adversarial_position"
+    ADVERSARIAL_NON_FINITE = "adversarial_non_finite"
+    ADVERSARIAL_STALE_WD = "adversarial_stale_wd"
+    ALL = "all"
 
 
 @dataclass(frozen=True)
 class TrajectoryLimits:
     """Certified kinematic and watchdog envelope limits."""
 
-    max_position_rad: float = 3.14159265
+    max_position_rad: float = math.pi
     max_velocity_rad_s: float = 10.0
     max_torque_nm: float = 50.0
     max_delta_torque_step_nm: float = 25.0
@@ -101,10 +101,10 @@ class TrajectoryGenerator:
         if mode == TrajectoryMode.ADVERSARIAL_STALE_WD:
             # Inject timestamp jump > 5.0 ms (10 ms)
             self._current_ns += 10_000_000
-            desc = 'Adversarial: Watchdog timeout (>5.0ms elapsed since last pet)'
+            desc = "Adversarial: Watchdog timeout (>5.0ms elapsed since last pet)"
         else:
             self._current_ns += self._step_duration_ns
-            desc = 'Nominal 6-DOF smooth trajectory'
+            desc = "Nominal 6-DOF smooth trajectory"
 
         t_sec = step * (self._step_duration_ns / 1_000_000_000.0)
 
@@ -131,27 +131,31 @@ class TrajectoryGenerator:
         if mode == TrajectoryMode.ADVERSARIAL_TORQUE:
             # Spike Joint 0 to 75.0 Nm (> 50.0 Nm limit)
             tau[0] = 75.0
-            desc = 'Adversarial: Over-torque spike (+75.0 Nm on Joint 0 > 50.0 Nm limit)'
+            desc = (
+                "Adversarial: Over-torque spike (+75.0 Nm on Joint 0 > 50.0 Nm limit)"
+            )
 
         elif mode == TrajectoryMode.ADVERSARIAL_JERK:
             # Sudden step change of +35.0 Nm above last commanded torque (> 25.0 Nm delta limit)
             tau[0] = self._last_torques[0] + 35.0
-            desc = 'Adversarial: Excessive step jerk (+35.0 Nm delta on Joint 0 > 25.0 Nm limit)'
+            desc = "Adversarial: Excessive step jerk (+35.0 Nm delta on Joint 0 > 25.0 Nm limit)"
 
         elif mode == TrajectoryMode.ADVERSARIAL_VELOCITY:
             # Velocity violation on Joint 1 (> 10.0 rad/s limit)
             vel[1] = 16.0
-            desc = 'Adversarial: Over-velocity (+16.0 rad/s on Joint 1 > 10.0 rad/s limit)'
+            desc = (
+                "Adversarial: Over-velocity (+16.0 rad/s on Joint 1 > 10.0 rad/s limit)"
+            )
 
         elif mode == TrajectoryMode.ADVERSARIAL_POSITION:
             # Position envelope breach on Joint 2 (> 3.14 rad limit)
             pos[2] = 4.5
-            desc = 'Adversarial: Position envelope breach (+4.5 rad on Joint 2 > 3.14 rad limit)'
+            desc = "Adversarial: Position envelope breach (+4.5 rad on Joint 2 > 3.14 rad limit)"
 
         elif mode == TrajectoryMode.ADVERSARIAL_NON_FINITE:
             # IEEE-754 NaN injection on Joint 0
-            tau[0] = float('nan')
-            desc = 'Adversarial: Non-finite IEEE-754 NaN injection on Joint 0'
+            tau[0] = float("nan")
+            desc = "Adversarial: Non-finite IEEE-754 NaN injection on Joint 0"
 
         # Update last torques if finite
         self._last_torques = [t if math.isfinite(t) else 0.0 for t in tau]

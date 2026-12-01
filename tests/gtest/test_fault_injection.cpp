@@ -1,9 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <cmath>
+#include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <limits>
 
 #include "aegis_spark.h"
@@ -13,21 +12,20 @@ class HalosFaultInjectionTest : public ::testing::Test {
   static constexpr float kSentinelTorque = 99.0F;
 
   void ResetSafeTorquesToSentinel() {
-    std::fill(std::begin(safe_torque_out_), std::end(safe_torque_out_),
-              kSentinelTorque);
+    std::ranges::fill(safe_torque_out_, kSentinelTorque);
   }
 
   void SetUp() override {
     // Initialize envelope to active with 100.0 Nm limit per joint
-    for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-      env_.max_abs_torque_nm[i] = 100.0F;
+    for (float& max_torque : env_.max_abs_torque_nm) {
+      max_torque = 100.0F;
     }
     env_.state = HALOS_STATE_ACTIVE;
 
     // Nominal command
     cmd_.timestamp_ns = 1'000'000ULL;
-    for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-      cmd_.desired_torque_nm[i] = 10.0F;
+    for (float& desired_torque : cmd_.desired_torque_nm) {
+      desired_torque = 10.0F;
     }
 
     // Pre-populate safe torque array with non-zero sentinel values so tests
@@ -66,8 +64,8 @@ TEST_F(HalosFaultInjectionTest, RejectsWhenSafetyGateNotActive) {
 
   EXPECT_EQ(status_, HALOS_ERR_NOT_ACTIVE);
   EXPECT_EQ(env_.state, HALOS_STATE_INIT);
-  for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-    EXPECT_FLOAT_EQ(safe_torque_out_[i], 0.0F);
+  for (float const safe_torque : safe_torque_out_) {
+    EXPECT_FLOAT_EQ(safe_torque, 0.0F);
   }
 }
 
@@ -80,8 +78,8 @@ TEST_F(HalosFaultInjectionTest, RejectsStaleHeartbeatAndLatchesFaultEstop) {
 
   EXPECT_EQ(status_, HALOS_ERR_STALE_HEARTBEAT);
   EXPECT_EQ(env_.state, HALOS_STATE_FAULT_ESTOP);
-  for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-    EXPECT_FLOAT_EQ(safe_torque_out_[i], 0.0F);
+  for (float const safe_torque : safe_torque_out_) {
+    EXPECT_FLOAT_EQ(safe_torque, 0.0F);
   }
 }
 
@@ -94,8 +92,8 @@ TEST_F(HalosFaultInjectionTest, RejectsClockRewindAndLatchesFaultEstop) {
 
   EXPECT_EQ(status_, HALOS_ERR_STALE_HEARTBEAT);
   EXPECT_EQ(env_.state, HALOS_STATE_FAULT_ESTOP);
-  for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-    EXPECT_FLOAT_EQ(safe_torque_out_[i], 0.0F);
+  for (float const safe_torque : safe_torque_out_) {
+    EXPECT_FLOAT_EQ(safe_torque, 0.0F);
   }
 }
 
@@ -114,8 +112,8 @@ TEST_F(HalosFaultInjectionTest, RejectsNanTorqueAndLatchesFaultEstop) {
         << "Failed on joint " << joint;
     EXPECT_EQ(env_.state, HALOS_STATE_FAULT_ESTOP)
         << "Failed on joint " << joint;
-    for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-      EXPECT_FLOAT_EQ(safe_torque_out_[i], 0.0F);
+    for (float const safe_torque : safe_torque_out_) {
+      EXPECT_FLOAT_EQ(safe_torque, 0.0F);
     }
   }
 }
@@ -132,8 +130,8 @@ TEST_F(HalosFaultInjectionTest,
 
   EXPECT_EQ(status_, HALOS_ERR_NON_FINITE_INPUT);
   EXPECT_EQ(env_.state, HALOS_STATE_FAULT_ESTOP);
-  for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-    EXPECT_FLOAT_EQ(safe_torque_out_[i], 0.0F);
+  for (float const safe_torque : safe_torque_out_) {
+    EXPECT_FLOAT_EQ(safe_torque, 0.0F);
   }
 }
 
@@ -149,8 +147,8 @@ TEST_F(HalosFaultInjectionTest,
 
   EXPECT_EQ(status_, HALOS_ERR_NON_FINITE_INPUT);
   EXPECT_EQ(env_.state, HALOS_STATE_FAULT_ESTOP);
-  for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-    EXPECT_FLOAT_EQ(safe_torque_out_[i], 0.0F);
+  for (float const safe_torque : safe_torque_out_) {
+    EXPECT_FLOAT_EQ(safe_torque, 0.0F);
   }
 }
 
@@ -163,8 +161,8 @@ TEST_F(HalosFaultInjectionTest, RejectsTorqueExceedingEnvelopeLimit) {
 
   EXPECT_EQ(status_, HALOS_ERR_TORQUE_LIMIT_EXCEEDED);
   EXPECT_EQ(env_.state, HALOS_STATE_FAULT_ESTOP);
-  for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-    EXPECT_FLOAT_EQ(safe_torque_out_[i], 0.0F);
+  for (float const safe_torque : safe_torque_out_) {
+    EXPECT_FLOAT_EQ(safe_torque, 0.0F);
   }
 }
 
@@ -177,8 +175,8 @@ TEST_F(HalosFaultInjectionTest, RejectsNegativeTorqueExceedingEnvelopeLimit) {
 
   EXPECT_EQ(status_, HALOS_ERR_TORQUE_LIMIT_EXCEEDED);
   EXPECT_EQ(env_.state, HALOS_STATE_FAULT_ESTOP);
-  for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-    EXPECT_FLOAT_EQ(safe_torque_out_[i], 0.0F);
+  for (float const safe_torque : safe_torque_out_) {
+    EXPECT_FLOAT_EQ(safe_torque, 0.0F);
   }
 }
 
@@ -192,8 +190,8 @@ TEST_F(HalosFaultInjectionTest, RejectsTorqueExceedingHardwareAbsoluteLimit) {
 
   EXPECT_EQ(status_, HALOS_ERR_NON_FINITE_INPUT);
   EXPECT_EQ(env_.state, HALOS_STATE_FAULT_ESTOP);
-  for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-    EXPECT_FLOAT_EQ(safe_torque_out_[i], 0.0F);
+  for (float const safe_torque : safe_torque_out_) {
+    EXPECT_FLOAT_EQ(safe_torque, 0.0F);
   }
 }
 
@@ -216,8 +214,8 @@ TEST_F(HalosFaultInjectionTest, FaultEstopStateIsImmutableAndLatched) {
   ResetSafeTorquesToSentinel();
   cmd_.timestamp_ns = 10'500'000ULL;
   now_ns = 11'000'000ULL;  // 0.5 ms latency
-  for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-    cmd_.desired_torque_nm[i] = 5.0F;  // well within limits
+  for (float& desired_torque : cmd_.desired_torque_nm) {
+    desired_torque = 5.0F;  // well within limits
   }
 
   halos_spark_intercept_joint_cmd(&env_, &cmd_, now_ns, safe_torque_out_,
@@ -226,8 +224,8 @@ TEST_F(HalosFaultInjectionTest, FaultEstopStateIsImmutableAndLatched) {
   // Must be rejected with HALOS_ERR_NOT_ACTIVE and latch maintained
   EXPECT_EQ(status_, HALOS_ERR_NOT_ACTIVE);
   EXPECT_EQ(env_.state, HALOS_STATE_FAULT_ESTOP);
-  for (size_t i = 0; i < HALOS_DOF_COUNT; ++i) {
-    EXPECT_FLOAT_EQ(safe_torque_out_[i], 0.0F);
+  for (float const safe_torque : safe_torque_out_) {
+    EXPECT_FLOAT_EQ(safe_torque, 0.0F);
   }
 }
 

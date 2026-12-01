@@ -1,6 +1,10 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Renovate configuration for Aegis-SPARK",
+  "description": "Renovate configuration for Aegis-SPARK (SPARK Ada 2022 + ISO C23/C++23 + Pixi + PEP 621/735)",
+
+  // ===========================================================================
+  // Org-wide policies
+  // ===========================================================================
   "extends": [
     "config:best-practices",
     "helpers:pinGitHubActionDigestsToSemver"
@@ -19,16 +23,107 @@
   "pre-commit": {
     "enabled": true
   },
+
+  // ===========================================================================
+  // Repository-specific policies
+  // ===========================================================================
   "pixi": {
     "enabled": true
   },
   "lockFileMaintenance": {
     "enabled": true,
+    "minimumReleaseAge": null,
     "schedule": [
       "before 6am on monday"
     ]
   },
+
+  // ===========================================================================
+  // Custom regex managers (Alire CLI & DevContainer toolchain pins)
+  // ===========================================================================
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track Alire CLI (alr) releases for ALR_VERSION in .devcontainer/Dockerfile",
+      "managerFilePatterns": [
+        "/^\\.devcontainer/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG\\s+ALR_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "alire-project/alire",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Track Alire CLI (alr) releases for alire-project/setup-alire version inputs in GitHub Actions workflows",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "uses:\\s*alire-project/setup-alire@[^\\n]+\\n\\s*with:\\n(?:\\s+[\\w-]+:[^\\n]+\\n)*?\\s*version:\\s*[\"']?(?<currentValue>\\d+\\.\\d+\\.\\d+)[\"']?"
+      ],
+      "depNameTemplate": "alire-project/alire",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Track Pixi CLI releases for PIXI_VERSION in .devcontainer/Dockerfile",
+      "managerFilePatterns": [
+        "/^\\.devcontainer/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG\\s+PIXI_VERSION=v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "prefix-dev/pixi",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    }
+  ],
+
+  // ===========================================================================
+  // Package grouping & version guards
+  // ===========================================================================
   "packageRules": [
+    {
+      "description": "Suppress false-positive 1-year abandonment warnings on mature slow-cadence foundational packages",
+      "matchPackageNames": [
+        "ninja",
+        "pre-commit/pre-commit-hooks"
+      ],
+      "abandonmentThreshold": null
+    },
+    {
+      "description": "Keep isolated cmake-fmt Pixi feature environment on Python 3.14 (<3.15) while gersemi publishes prebuilt wheels up to cp314, leaving default Python >=3.15,<3.16 unconstrained",
+      "matchManagers": [
+        "pixi"
+      ],
+      "matchPackageNames": [
+        "python"
+      ],
+      "matchCurrentValue": "/<\\s*3\\.15\\b/",
+      "allowedVersions": "<3.15",
+      "rangeStrategy": "in-range-only"
+    },
+    {
+      "description": "Group LLVM toolchain packages into a single atomic lockstep PR across pixi.toml and pixi.lock",
+      "matchManagers": [
+        "pixi"
+      ],
+      "matchPackageNames": [
+        "clang",
+        "clangxx",
+        "clang-tools",
+        "lld",
+        "llvm-tools",
+        "compiler-rt",
+        "libcxx"
+      ],
+      "groupName": "LLVM toolchain",
+      "groupSlug": "llvm-toolchain"
+    },
     {
       "description": "Group all GitHub Actions updates into a single weekly pull request",
       "matchManagers": [

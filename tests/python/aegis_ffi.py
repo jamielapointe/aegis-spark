@@ -2,9 +2,12 @@
 
 import ctypes
 import functools
+import math
+import os
 import platform
 from enum import IntEnum
 from pathlib import Path
+from typing import Any
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -35,8 +38,8 @@ class HalosJointCmd(ctypes.Structure):
     """Joint torque command packet matching struct halos_joint_cmd."""
 
     _fields_ = [
-        ('timestamp_ns', ctypes.c_uint64),
-        ('desired_torque_nm', ctypes.c_float * HALOS_DOF_COUNT),
+        ("timestamp_ns", ctypes.c_uint64),
+        ("desired_torque_nm", ctypes.c_float * HALOS_DOF_COUNT),
     ]
 
 
@@ -44,8 +47,8 @@ class HalosSafetyEnvelope(ctypes.Structure):
     """Safety envelope and state matching struct halos_safety_envelope."""
 
     _fields_ = [
-        ('max_abs_torque_nm', ctypes.c_float * HALOS_DOF_COUNT),
-        ('state', ctypes.c_uint8),
+        ("max_abs_torque_nm", ctypes.c_float * HALOS_DOF_COUNT),
+        ("state", ctypes.c_uint8),
     ]
 
 
@@ -86,8 +89,8 @@ class HalosWatchdogConfig(ctypes.Structure):
     """Watchdog timing configuration."""
 
     _fields_ = [
-        ('min_interval_ns', ctypes.c_uint64),
-        ('max_interval_ns', ctypes.c_uint64),
+        ("min_interval_ns", ctypes.c_uint64),
+        ("max_interval_ns", ctypes.c_uint64),
     ]
 
 
@@ -95,11 +98,11 @@ class HalosWatchdogDevice(ctypes.Structure):
     """Watchdog device instance."""
 
     _fields_ = [
-        ('config', HalosWatchdogConfig),
-        ('last_pet_ns', ctypes.c_uint64),
-        ('pet_count', ctypes.c_uint64),
-        ('state', ctypes.c_uint32),
-        ('reserved_pad', ctypes.c_uint32),
+        ("config", HalosWatchdogConfig),
+        ("last_pet_ns", ctypes.c_uint64),
+        ("pet_count", ctypes.c_uint64),
+        ("state", ctypes.c_uint32),
+        ("reserved_pad", ctypes.c_uint32),
     ]
 
 
@@ -152,9 +155,9 @@ class HalosHsmInstance(ctypes.Structure):
     """HSM instance matching struct halos_hsm_instance."""
 
     _fields_ = [
-        ('state', ctypes.c_uint32),
-        ('last_fault_code', ctypes.c_uint32),
-        ('transition_count', ctypes.c_uint64),
+        ("state", ctypes.c_uint32),
+        ("last_fault_code", ctypes.c_uint32),
+        ("transition_count", ctypes.c_uint64),
     ]
 
 
@@ -162,10 +165,10 @@ class HalosKinematicLimits(ctypes.Structure):
     """6-DOF kinematic envelope limits matching struct halos_kinematic_limits."""
 
     _fields_ = [
-        ('max_abs_position_rad', ctypes.c_float * HALOS_DOF_COUNT),
-        ('max_abs_velocity_rad', ctypes.c_float * HALOS_DOF_COUNT),
-        ('max_abs_torque_nm', ctypes.c_float * HALOS_DOF_COUNT),
-        ('max_delta_torque_step', ctypes.c_float * HALOS_DOF_COUNT),
+        ("max_abs_position_rad", ctypes.c_float * HALOS_DOF_COUNT),
+        ("max_abs_velocity_rad", ctypes.c_float * HALOS_DOF_COUNT),
+        ("max_abs_torque_nm", ctypes.c_float * HALOS_DOF_COUNT),
+        ("max_delta_torque_step", ctypes.c_float * HALOS_DOF_COUNT),
     ]
 
 
@@ -173,10 +176,10 @@ class HalosKinematicCmd(ctypes.Structure):
     """6-DOF kinematic command matching struct halos_kinematic_cmd."""
 
     _fields_ = [
-        ('timestamp_ns', ctypes.c_uint64),
-        ('position_rad', ctypes.c_float * HALOS_DOF_COUNT),
-        ('velocity_rad', ctypes.c_float * HALOS_DOF_COUNT),
-        ('torque_nm', ctypes.c_float * HALOS_DOF_COUNT),
+        ("timestamp_ns", ctypes.c_uint64),
+        ("position_rad", ctypes.c_float * HALOS_DOF_COUNT),
+        ("velocity_rad", ctypes.c_float * HALOS_DOF_COUNT),
+        ("torque_nm", ctypes.c_float * HALOS_DOF_COUNT),
     ]
 
 
@@ -184,9 +187,9 @@ class HalosKinematicState(ctypes.Structure):
     """6-DOF kinematic supervisor state matching struct halos_kinematic_state."""
 
     _fields_ = [
-        ('last_cmd', HalosKinematicCmd),
-        ('limits', HalosKinematicLimits),
-        ('hsm', HalosHsmInstance),
+        ("last_cmd", HalosKinematicCmd),
+        ("limits", HalosKinematicLimits),
+        ("hsm", HalosHsmInstance),
     ]
 
 
@@ -194,9 +197,9 @@ class HalosComposedGate(ctypes.Structure):
     """Composed safety gate integrating Watchdog, HSM, and Kinematics."""
 
     _fields_ = [
-        ('watchdog', HalosWatchdogDevice),
-        ('hsm', HalosHsmInstance),
-        ('kinematics', HalosKinematicState),
+        ("watchdog", HalosWatchdogDevice),
+        ("hsm", HalosHsmInstance),
+        ("kinematics", HalosKinematicState),
     ]
 
 
@@ -233,10 +236,10 @@ class HalosTrajectoryPayload(ctypes.Structure):
     """Mailbox 6-DOF trajectory payload (96 bytes)."""
 
     _fields_ = [
-        ('position_rad', ctypes.c_float * HALOS_DOF_COUNT),
-        ('velocity_rad_s', ctypes.c_float * HALOS_DOF_COUNT),
-        ('torque_nm', ctypes.c_float * HALOS_DOF_COUNT),
-        ('acceleration_rad_s2', ctypes.c_float * HALOS_DOF_COUNT),
+        ("position_rad", ctypes.c_float * HALOS_DOF_COUNT),
+        ("velocity_rad_s", ctypes.c_float * HALOS_DOF_COUNT),
+        ("torque_nm", ctypes.c_float * HALOS_DOF_COUNT),
+        ("acceleration_rad_s2", ctypes.c_float * HALOS_DOF_COUNT),
     ]
 
 
@@ -244,12 +247,12 @@ class HalosMailboxHeader(ctypes.Structure):
     """Mailbox slot header (32 bytes)."""
 
     _fields_ = [
-        ('sequence_id', ctypes.c_uint64),
-        ('timestamp_ns', ctypes.c_uint64),
-        ('msg_type', ctypes.c_uint32),
-        ('flags', ctypes.c_uint32),
-        ('crc32', ctypes.c_uint32),
-        ('reserved', ctypes.c_uint32),
+        ("sequence_id", ctypes.c_uint64),
+        ("timestamp_ns", ctypes.c_uint64),
+        ("msg_type", ctypes.c_uint32),
+        ("flags", ctypes.c_uint32),
+        ("crc32", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32),
     ]
 
 
@@ -257,8 +260,8 @@ class HalosMailboxMsg(ctypes.Structure):
     """Mailbox message slot (128 bytes)."""
 
     _fields_ = [
-        ('header', HalosMailboxHeader),
-        ('payload', HalosTrajectoryPayload),
+        ("header", HalosMailboxHeader),
+        ("payload", HalosTrajectoryPayload),
     ]
 
 
@@ -266,12 +269,12 @@ class AegisMailboxConfig(ctypes.Structure):
     """Mailbox configuration header (64 bytes)."""
 
     _fields_ = [
-        ('magic', ctypes.c_uint64),
-        ('version', ctypes.c_uint32),
-        ('capacity', ctypes.c_uint32),
-        ('slot_size', ctypes.c_uint32),
-        ('channel_id', ctypes.c_uint32),
-        ('reserved', ctypes.c_uint8 * 40),
+        ("magic", ctypes.c_uint64),
+        ("version", ctypes.c_uint32),
+        ("capacity", ctypes.c_uint32),
+        ("slot_size", ctypes.c_uint32),
+        ("channel_id", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint8 * 40),
     ]
 
 
@@ -279,11 +282,11 @@ class AegisMailboxProducer(ctypes.Structure):
     """Mailbox producer cache line (64 bytes)."""
 
     _fields_ = [
-        ('tail', ctypes.c_uint64),
-        ('cached_head', ctypes.c_uint64),
-        ('push_count', ctypes.c_uint64),
-        ('full_drops', ctypes.c_uint64),
-        ('reserved', ctypes.c_uint8 * 32),
+        ("tail", ctypes.c_uint64),
+        ("cached_head", ctypes.c_uint64),
+        ("push_count", ctypes.c_uint64),
+        ("full_drops", ctypes.c_uint64),
+        ("reserved", ctypes.c_uint8 * 32),
     ]
 
 
@@ -291,33 +294,34 @@ class AegisMailboxConsumer(ctypes.Structure):
     """Mailbox consumer cache line (64 bytes)."""
 
     _fields_ = [
-        ('head', ctypes.c_uint64),
-        ('cached_tail', ctypes.c_uint64),
-        ('pop_count', ctypes.c_uint64),
-        ('crc_errors', ctypes.c_uint64),
-        ('seq_gaps', ctypes.c_uint64),
-        ('reserved', ctypes.c_uint8 * 24),
+        ("head", ctypes.c_uint64),
+        ("cached_tail", ctypes.c_uint64),
+        ("pop_count", ctypes.c_uint64),
+        ("crc_errors", ctypes.c_uint64),
+        ("seq_gaps", ctypes.c_uint64),
+        ("reserved", ctypes.c_uint8 * 24),
     ]
 
 
 class AegisMailboxChannel(ctypes.Structure):
     """SPSC inter-VM channel (2304 bytes, 64-byte aligned)."""
 
-    _fields_ = [
-        ('config', AegisMailboxConfig),
-        ('producer', AegisMailboxProducer),
-        ('consumer', AegisMailboxConsumer),
-        ('reserved_line', ctypes.c_uint8 * 64),
-        ('slots', HalosMailboxMsg * AEGIS_MAILBOX_CAPACITY),
-    ]
+    _backing_buf: Any = None
+    _fields_ = (
+        ("config", AegisMailboxConfig),
+        ("producer", AegisMailboxProducer),
+        ("consumer", AegisMailboxConsumer),
+        ("reserved_line", ctypes.c_uint8 * 64),
+        ("slots", HalosMailboxMsg * AEGIS_MAILBOX_CAPACITY),
+    )
 
 
 class AegisUartDataReg(ctypes.Structure):
     """Mock UART Data Register bitfield matching struct aegis_uart_data_reg."""
 
     _fields_ = [
-        ('data', ctypes.c_uint32, 8),
-        ('reserved', ctypes.c_uint32, 24),
+        ("data", ctypes.c_uint32, 8),
+        ("reserved", ctypes.c_uint32, 24),
     ]
 
 
@@ -325,11 +329,11 @@ class AegisUartStatusReg(ctypes.Structure):
     """Mock UART Status Register bitfield matching struct aegis_uart_status_reg."""
 
     _fields_ = [
-        ('tx_empty', ctypes.c_uint32, 1),
-        ('rx_full', ctypes.c_uint32, 1),
-        ('busy', ctypes.c_uint32, 1),
-        ('err_ovr', ctypes.c_uint32, 1),
-        ('reserved', ctypes.c_uint32, 28),
+        ("tx_empty", ctypes.c_uint32, 1),
+        ("rx_full", ctypes.c_uint32, 1),
+        ("busy", ctypes.c_uint32, 1),
+        ("err_ovr", ctypes.c_uint32, 1),
+        ("reserved", ctypes.c_uint32, 28),
     ]
 
 
@@ -337,17 +341,17 @@ class AegisUartCtrlReg(ctypes.Structure):
     """Mock UART Control Register bitfield matching struct aegis_uart_ctrl_reg."""
 
     _fields_ = [
-        ('enable', ctypes.c_uint32, 1),
-        ('tx_en', ctypes.c_uint32, 1),
-        ('rx_en', ctypes.c_uint32, 1),
-        ('reserved_1', ctypes.c_uint32, 4),
-        ('loopback', ctypes.c_uint32, 1),
-        ('reserved_2', ctypes.c_uint32, 24),
+        ("enable", ctypes.c_uint32, 1),
+        ("tx_en", ctypes.c_uint32, 1),
+        ("rx_en", ctypes.c_uint32, 1),
+        ("reserved_1", ctypes.c_uint32, 4),
+        ("loopback", ctypes.c_uint32, 1),
+        ("reserved_2", ctypes.c_uint32, 24),
     ]
 
 
 def locate_shared_library() -> Path:
-    """Locate libaegis_spark shared library across lib/ and build/ directories.
+    """Locate libaegis_spark shared library across lib/ and build/<preset>/ directories.
 
     Returns:
         Path to the discovered shared library binary.
@@ -355,22 +359,45 @@ def locate_shared_library() -> Path:
     Raises:
         FileNotFoundError: If the shared library cannot be found in any candidate path.
     """
-    ext = '.dylib' if platform.system() == 'Darwin' else '.so'
-    name = f'libaegis_spark{ext}'
+    ext = ".dylib" if platform.system() == "Darwin" else ".so"
+    name = f"libaegis_spark{ext}"
 
-    candidates = [
-        REPO_ROOT / 'lib' / name,
-        REPO_ROOT / 'build' / 'host-sim-debug' / 'lib' / name,
-        REPO_ROOT / 'build' / 'lib' / name,
-    ]
+    preset_names: list[str] = []
+    env_preset = os.environ.get("AEGIS_BUILD_PRESET")
+    if env_preset:
+        preset_names.append(env_preset)
+    preset_names.extend([
+        "host-sim-debug",
+        "dev-debug",
+        "ci-debug",
+        "host-release",
+        "dev-release",
+    ])
+
+    candidates: list[Path] = [REPO_ROOT / "lib" / name]
+    for preset in preset_names:
+        candidates.extend((
+            REPO_ROOT / "build" / preset / "lib" / name,
+            REPO_ROOT / "build" / preset / name,
+        ))
+    candidates.append(REPO_ROOT / "build" / "lib" / name)
+
+    build_root = REPO_ROOT / "build"
+    if build_root.is_dir():
+        for extra in sorted(build_root.glob(f"*/lib/{name}")):
+            if extra not in candidates:
+                candidates.append(extra)
+        for extra in sorted(build_root.glob(f"*/{name}")):
+            if extra not in candidates:
+                candidates.append(extra)
 
     for candidate in candidates:
         if candidate.is_file():
             return candidate
 
     msg = (
-        f'Could not locate {name} in candidate paths: {[str(c) for c in candidates]}. '
-        'Run `cmake --workflow --preset host-sim-debug` to build the shared library target.'
+        f"Could not locate {name} in candidate paths: {[str(c) for c in candidates]}. "
+        "Run `cmake --workflow --preset host-sim-debug` to build the shared library target."
     )
     raise FileNotFoundError(msg)
 
@@ -386,7 +413,7 @@ def get_lib() -> ctypes.CDLL:
     lib = ctypes.CDLL(str(lib_path))
 
     # Initialize Ada library elaboration if available
-    if hasattr(lib, 'aegis_sparkinit'):
+    if hasattr(lib, "aegis_sparkinit"):
         lib.aegis_sparkinit.argtypes = []
         lib.aegis_sparkinit.restype = None
         lib.aegis_sparkinit()
@@ -550,7 +577,7 @@ def get_mock_uart0_dr() -> int:
         32-bit register value as an integer.
     """
     lib = get_lib()
-    ptr = ctypes.c_uint32.in_dll(lib, 'aegis_mock_uart0_dr')
+    ptr = ctypes.c_uint32.in_dll(lib, "aegis_mock_uart0_dr")
     return int(ptr.value)
 
 
@@ -561,7 +588,7 @@ def set_mock_uart0_dr(value: int) -> None:
         value: 32-bit integer value to write.
     """
     lib = get_lib()
-    ptr = ctypes.c_uint32.in_dll(lib, 'aegis_mock_uart0_dr')
+    ptr = ctypes.c_uint32.in_dll(lib, "aegis_mock_uart0_dr")
     ptr.value = value
 
 
@@ -572,7 +599,7 @@ def get_mock_uart0_sr() -> int:
         32-bit register value as an integer.
     """
     lib = get_lib()
-    ptr = ctypes.c_uint32.in_dll(lib, 'aegis_mock_uart0_sr')
+    ptr = ctypes.c_uint32.in_dll(lib, "aegis_mock_uart0_sr")
     return int(ptr.value)
 
 
@@ -583,7 +610,7 @@ def set_mock_uart0_sr(value: int) -> None:
         value: 32-bit integer value to write.
     """
     lib = get_lib()
-    ptr = ctypes.c_uint32.in_dll(lib, 'aegis_mock_uart0_sr')
+    ptr = ctypes.c_uint32.in_dll(lib, "aegis_mock_uart0_sr")
     ptr.value = value
 
 
@@ -594,7 +621,7 @@ def get_mock_uart0_cr() -> int:
         32-bit register value as an integer.
     """
     lib = get_lib()
-    ptr = ctypes.c_uint32.in_dll(lib, 'aegis_mock_uart0_cr')
+    ptr = ctypes.c_uint32.in_dll(lib, "aegis_mock_uart0_cr")
     return int(ptr.value)
 
 
@@ -605,7 +632,7 @@ def set_mock_uart0_cr(value: int) -> None:
         value: 32-bit integer value to write.
     """
     lib = get_lib()
-    ptr = ctypes.c_uint32.in_dll(lib, 'aegis_mock_uart0_cr')
+    ptr = ctypes.c_uint32.in_dll(lib, "aegis_mock_uart0_cr")
     ptr.value = value
 
 
@@ -616,7 +643,7 @@ def get_mock_uart0_baud() -> int:
         32-bit register value as an integer.
     """
     lib = get_lib()
-    ptr = ctypes.c_uint32.in_dll(lib, 'aegis_mock_uart0_baud')
+    ptr = ctypes.c_uint32.in_dll(lib, "aegis_mock_uart0_baud")
     return int(ptr.value)
 
 
@@ -627,7 +654,7 @@ def set_mock_uart0_baud(value: int) -> None:
         value: 32-bit integer value to write.
     """
     lib = get_lib()
-    ptr = ctypes.c_uint32.in_dll(lib, 'aegis_mock_uart0_baud')
+    ptr = ctypes.c_uint32.in_dll(lib, "aegis_mock_uart0_baud")
     ptr.value = value
 
 
@@ -638,7 +665,7 @@ def get_mock_uart0_dr_reg() -> AegisUartDataReg:
         AegisUartDataReg overlay on in-RAM mock register.
     """
     lib = get_lib()
-    return AegisUartDataReg.in_dll(lib, 'aegis_mock_uart0_dr')
+    return AegisUartDataReg.in_dll(lib, "aegis_mock_uart0_dr")
 
 
 def get_mock_uart0_sr_reg() -> AegisUartStatusReg:
@@ -648,7 +675,7 @@ def get_mock_uart0_sr_reg() -> AegisUartStatusReg:
         AegisUartStatusReg overlay on in-RAM mock register.
     """
     lib = get_lib()
-    return AegisUartStatusReg.in_dll(lib, 'aegis_mock_uart0_sr')
+    return AegisUartStatusReg.in_dll(lib, "aegis_mock_uart0_sr")
 
 
 def get_mock_uart0_cr_reg() -> AegisUartCtrlReg:
@@ -658,7 +685,7 @@ def get_mock_uart0_cr_reg() -> AegisUartCtrlReg:
         AegisUartCtrlReg overlay on in-RAM mock register.
     """
     lib = get_lib()
-    return AegisUartCtrlReg.in_dll(lib, 'aegis_mock_uart0_cr')
+    return AegisUartCtrlReg.in_dll(lib, "aegis_mock_uart0_cr")
 
 
 def watchdog_create(
@@ -682,7 +709,12 @@ def watchdog_create(
 
     cfg = HalosWatchdogConfig(min_interval_ns=min_ns, max_interval_ns=max_ns)
     status = ctypes.c_int32(0)
-    lib.halos_watchdog_arm(ctypes.byref(wd), ctypes.byref(cfg), ctypes.c_uint64(start_ns), ctypes.byref(status))
+    lib.halos_watchdog_arm(
+        ctypes.byref(wd),
+        ctypes.byref(cfg),
+        ctypes.c_uint64(start_ns),
+        ctypes.byref(status),
+    )
     return wd, HalosWatchdogStatus(status.value)
 
 
@@ -698,11 +730,15 @@ def watchdog_pet(wd: HalosWatchdogDevice, now_ns: int) -> HalosWatchdogStatus:
     """
     lib = get_lib()
     status = ctypes.c_int32(0)
-    lib.halos_watchdog_pet(ctypes.byref(wd), ctypes.c_uint64(now_ns), ctypes.byref(status))
+    lib.halos_watchdog_pet(
+        ctypes.byref(wd), ctypes.c_uint64(now_ns), ctypes.byref(status)
+    )
     return HalosWatchdogStatus(status.value)
 
 
-def watchdog_check_deadline(wd: HalosWatchdogDevice, now_ns: int) -> HalosWatchdogStatus:
+def watchdog_check_deadline(
+    wd: HalosWatchdogDevice, now_ns: int
+) -> HalosWatchdogStatus:
     """Check if watchdog deadline has expired.
 
     Args:
@@ -714,11 +750,15 @@ def watchdog_check_deadline(wd: HalosWatchdogDevice, now_ns: int) -> HalosWatchd
     """
     lib = get_lib()
     status = ctypes.c_int32(0)
-    lib.halos_watchdog_check_deadline(ctypes.byref(wd), ctypes.c_uint64(now_ns), ctypes.byref(status))
+    lib.halos_watchdog_check_deadline(
+        ctypes.byref(wd), ctypes.c_uint64(now_ns), ctypes.byref(status)
+    )
     return HalosWatchdogStatus(status.value)
 
 
-def watchdog_reset(wd: HalosWatchdogDevice, key: int, now_ns: int) -> HalosWatchdogStatus:
+def watchdog_reset(
+    wd: HalosWatchdogDevice, key: int, now_ns: int
+) -> HalosWatchdogStatus:
     """Reset tripped watchdog with authorization token.
 
     Args:
@@ -731,7 +771,12 @@ def watchdog_reset(wd: HalosWatchdogDevice, key: int, now_ns: int) -> HalosWatch
     """
     lib = get_lib()
     status = ctypes.c_int32(0)
-    lib.halos_watchdog_reset(ctypes.byref(wd), ctypes.c_uint32(key), ctypes.c_uint64(now_ns), ctypes.byref(status))
+    lib.halos_watchdog_reset(
+        ctypes.byref(wd),
+        ctypes.c_uint32(key),
+        ctypes.c_uint64(now_ns),
+        ctypes.byref(status),
+    )
     return HalosWatchdogStatus(status.value)
 
 
@@ -785,12 +830,14 @@ def hsm_reset(hsm: HalosHsmInstance, key: int) -> HalosHsmStatus:
     """
     lib = get_lib()
     status = ctypes.c_int32(0)
-    lib.halos_hsm_trigger_reset(ctypes.byref(hsm), ctypes.c_uint32(key), ctypes.byref(status))
+    lib.halos_hsm_trigger_reset(
+        ctypes.byref(hsm), ctypes.c_uint32(key), ctypes.byref(status)
+    )
     return HalosHsmStatus(status.value)
 
 
 def kinematics_create(
-    pos_limit: float = 3.14,
+    pos_limit: float = math.pi,
     vel_limit: float = 10.0,
     torque_limit: float = 100.0,
     jerk_limit: float = 50.0,
@@ -840,7 +887,11 @@ def kinematics_intercept(
         ctypes.byref(safe_vel),
         ctypes.byref(status),
     )
-    return [float(x) for x in safe_tau], [float(x) for x in safe_vel], HalosHsmStatus(status.value)
+    return (
+        [float(x) for x in safe_tau],
+        [float(x) for x in safe_vel],
+        HalosHsmStatus(status.value),
+    )
 
 
 def composed_gate_create(start_ns: int = 1_000_000) -> HalosComposedGate:
@@ -883,10 +934,16 @@ def composed_gate_intercept(
         ctypes.byref(safe_vel),
         ctypes.byref(status),
     )
-    return [float(x) for x in safe_tau], [float(x) for x in safe_vel], HalosHsmStatus(status.value)
+    return (
+        [float(x) for x in safe_tau],
+        [float(x) for x in safe_vel],
+        HalosHsmStatus(status.value),
+    )
 
 
-def mailbox_create(channel_id: int = 1) -> tuple[AegisMailboxChannel, HalosMailboxStatus]:
+def mailbox_create(
+    channel_id: int = 1,
+) -> tuple[AegisMailboxChannel, HalosMailboxStatus]:
     """Create initialized inter-VM SPSC mailbox with guaranteed 64-byte alignment.
 
     Args:
@@ -935,7 +992,9 @@ def mailbox_push(
     return HalosMailboxStatus(rc)
 
 
-def mailbox_pop(chan: AegisMailboxChannel, now_ns: int) -> tuple[HalosMailboxMsg, HalosMailboxStatus]:
+def mailbox_pop(
+    chan: AegisMailboxChannel, now_ns: int
+) -> tuple[HalosMailboxMsg, HalosMailboxStatus]:
     """Pop message from SPSC mailbox.
 
     Args:
@@ -947,7 +1006,9 @@ def mailbox_pop(chan: AegisMailboxChannel, now_ns: int) -> tuple[HalosMailboxMsg
     """
     lib = get_lib()
     msg = HalosMailboxMsg()
-    rc = lib.aegis_mailbox_try_pop(ctypes.byref(chan), ctypes.c_uint64(now_ns), ctypes.byref(msg))
+    rc = lib.aegis_mailbox_try_pop(
+        ctypes.byref(chan), ctypes.c_uint64(now_ns), ctypes.byref(msg)
+    )
     return msg, HalosMailboxStatus(rc)
 
 

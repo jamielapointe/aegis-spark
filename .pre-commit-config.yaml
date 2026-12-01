@@ -1,7 +1,12 @@
 # =============================================================================
 # aegis-spark .pre-commit-config.yaml
+#
+# Hooks either come from SHA-pinned upstream repos or call `pixi run ...` so
+# that every tool version is governed by pixi.lock (executed locally via `prek`).
 # =============================================================================
-exclude: '^(\.agents/teamwork/|\.antigravity/|\.benchmarks/|\.claude/|\.cursor/|\.gemini/|\.pixi/|\.rumdl_cache/|\.windsurf/|alire/|alire_install/|bin/|build/|config/|dist/|obj/|AGENT\.md|CLAUDE\.md|GEMINI\.md|ORIGINAL_REQUEST\.md|PROJECT\.md|TEST_INFRA\.md|TEST_READY\.md)'
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit]
+exclude: '^(\.pixi/|build/|alire/|alire_install/|obj/|bin/|lib/|config/|dist/|\.cache/|\.agents/(scratch|swarm|teamwork|tmp|workflows)/|\.antigravity/|\.benchmarks/|\.claude/|\.cursor/|\.gemini/|\.rumdl_cache/|\.venv/|\.windsurf/|pixi\.lock$|AGENT\.md$|CLAUDE\.md$|GEMINI\.md$|ORIGINAL_REQUEST\.md$|PROJECT\.md$|TEST_INFRA\.md$|TEST_READY\.md$)'
 
 repos:
   # ---------------------------------------------------------------------------
@@ -16,9 +21,10 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: check-json
+        exclude: '(^|/)tsconfig.*\.json$|\.jsonc$'
       - id: check-merge-conflict
       - id: check-added-large-files
-        args: ["--maxkb=1024"]
+        args: ['--maxkb=1024']
         exclude: '(^|/)pixi\.lock$'
       - id: check-case-conflict
       - id: check-symlinks
@@ -28,31 +34,109 @@ repos:
         args: [--fix=lf]
       - id: check-ast
       - id: debug-statements
+      - id: check-vcs-permalinks
+      - id: no-commit-to-branch
+        args: ['--branch', 'main', '--branch', 'master']
 
   # ---------------------------------------------------------------------------
-  # 2. ISO C23 Formatting & Static Analysis (clang-format & clang-tidy)
+  # 2. ISO C23 & C++23 Formatting (Google Style Guide, clang-format v23.1.5)
   # ---------------------------------------------------------------------------
   - repo: https://github.com/pre-commit/mirrors-clang-format
-    rev: 98ad4ddb9c057de2f5b9e93e44e6db959807d68c # frozen: v23.1.3
+    rev: ce4bd7270237e95464b37d808b942f02785192c4 # frozen: v23.1.5
     hooks:
       - id: clang-format
         types_or: [c, c++]
 
+  # ---------------------------------------------------------------------------
+  # 3. Markdown Formatting & Linting (rumdl v0.3.10)
+  # ---------------------------------------------------------------------------
+  - repo: https://github.com/rvben/rumdl-pre-commit
+    rev: bbae6c7d03f733058116f922c835a7fd500ce30a # frozen: v0.3.10
+    hooks:
+      - id: rumdl-check
+        args: [--fix]
+      - id: rumdl-fmt
+
+  # ---------------------------------------------------------------------------
+  # 4. Renovate Config Validation (renovatebot 45.10.0)
+  # ---------------------------------------------------------------------------
+  - repo: https://github.com/renovatebot/pre-commit-hooks
+    rev: 1e7dd6d5b9a97d2f84eff5ca66a73b6722ecfda2 # frozen: 45.10.0
+    hooks:
+      - id: renovate-config-validator
+        files: '^renovate\.jsonc?$'
+
+  # ---------------------------------------------------------------------------
+  # 5. Secret Scanning (gitleaks v8.30.1)
+  # ---------------------------------------------------------------------------
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+        args: ['--config=.gitleaks.toml']
+
+  # ---------------------------------------------------------------------------
+  # 6. Local Pixi Tasks (TOML, CMake, Python QA, C23/C++23 Tidy, SPARK, CI)
+  # ---------------------------------------------------------------------------
   - repo: local
     hooks:
+      - id: tombi-check
+        name: Check and lint TOML files (tombi)
+        entry: pixi run format-toml-check
+        language: system
+        files: '\.toml$'
+        pass_filenames: false
+
+      - id: gersemi-check
+        name: Check CMake formatting (gersemi)
+        entry: pixi run cmake-format-check
+        language: system
+        files: '(^|/)CMakeLists\.txt$|\.cmake$|^\.gersemirc$'
+        pass_filenames: false
+
+      - id: ruff-check
+        name: ruff check (pixi)
+        entry: pixi run ruff check --fix --exit-non-zero-on-fix
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+
+      - id: ruff-format
+        name: ruff format (pixi)
+        entry: pixi run ruff format
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+
+      - id: basedpyright
+        name: basedpyright strict (pixi)
+        entry: pixi run basedpyright
+        language: system
+        files: '(\.pyi?$|^(pyproject|pixi)\.toml$)'
+        pass_filenames: false
+
+      - id: ty-check
+        name: ty check (pixi)
+        entry: pixi run ty check
+        language: system
+        files: '(\.pyi?$|^(pyproject|pixi)\.toml$)'
+        pass_filenames: false
+
+      - id: deptry
+        name: deptry dependency hygiene (pixi)
+        entry: pixi run deptry .
+        language: system
+        files: '(\.pyi?$|^(pyproject|pixi)\.toml$)'
+        pass_filenames: false
+
       - id: clang-tidy
-        name: clang-tidy C23 static analysis (pixi)
+        name: clang-tidy C23 & C++23 static analysis (pixi)
         entry: pixi run clang-tidy
         language: system
-        files: '^src/.*\.(c|h)$|^\.clang-tidy$|^\.clangd$|^aegis_spark.*\.gpr$|^CMakeLists\.txt$|^CMakePresets\.json$'
+        files: '^(src/.*\.[ch]|tests/gtest/.*\.cpp|\.clang-tidy|tests/gtest/\.clang-tidy|\.clangd|aegis_spark.*\.gpr|CMakeLists\.txt|CMakePresets\.json)$'
         pass_filenames: false
         require_serial: true
 
-  # ---------------------------------------------------------------------------
-  # 3. SPARK Ada 2022 Contract, Build & Proof Verification
-  # ---------------------------------------------------------------------------
-  - repo: local
-    hooks:
       - id: verify-spark-contracts
         name: Verify SPARK Ada 2022 Contracts & Hygiene
         entry: pixi run verify-spark
@@ -69,84 +153,25 @@ repos:
         pass_filenames: false
         require_serial: true
 
-  # ---------------------------------------------------------------------------
-  # 4. Markdown Formatting & Linting (rumdl v0.2.79)
-  # ---------------------------------------------------------------------------
-  - repo: https://github.com/rvben/rumdl-pre-commit
-    rev: 3429bee0c8870bff7874f898c6e8659d1ffe9645 # frozen: v0.2.79
-    hooks:
-      - id: rumdl
-        args: [--fix]
-      - id: rumdl-fmt
-
-  # ---------------------------------------------------------------------------
-  # 5. Renovate Config Validation (renovatebot 44.140.0)
-  # ---------------------------------------------------------------------------
-  - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: fe4cf9af7f73a6386a2c4d23a5ef8bac33fb7abc # frozen: 44.140.0
-    hooks:
-      - id: renovate-config-validator
-        files: '^renovate\.jsonc?$'
-
-  # ---------------------------------------------------------------------------
-  # 6. Local Pixi Tasks (Ruff, Mypy, CI Hygiene, Gitleaks, Actionlint, Zizmor)
-  # ---------------------------------------------------------------------------
-  - repo: local
-    hooks:
-      - id: ruff-check
-        name: ruff check (pixi)
-        entry: pixi run lint-fix
-        language: system
-        types_or: [python, pyi]
-        require_serial: true
-
-      - id: ruff-format
-        name: ruff format (pixi)
-        entry: pixi run format
-        language: system
-        types_or: [python, pyi]
-        require_serial: true
-
-      - id: mypy
-        name: mypy (pixi)
-        entry: pixi run typecheck
-        language: system
-        types: [python]
-        require_serial: true
-        pass_filenames: false
-
       - id: agent-ci-hygiene
         name: Verify Directory Layout & Repository Hygiene
         entry: pixi run check-hygiene
         language: system
         pass_filenames: false
 
-      - id: sort-pyproject-toml
-        name: Check pyproject.toml Ordering
-        entry: pixi run sort-pyproject-toml
-        files: ^pyproject\.toml$
-        language: system
-        pass_filenames: false
-
-      - id: gitleaks
-        name: Detect Hardcoded Secrets (gitleaks)
-        entry: bash -c 'if command -v gitleaks >/dev/null 2>&1; then gitleaks detect --no-git -c .gitleaks.toml -v; elif command -v pixi >/dev/null 2>&1; then pixi run python -c "from scripts.ci.agent_ci_hygiene import check_secret_hygiene, REPO_ROOT; import sys; sys.exit(1) if check_secret_hygiene(REPO_ROOT) else sys.exit(0)"; elif command -v python3 >/dev/null 2>&1; then python3 -c "from scripts.ci.agent_ci_hygiene import check_secret_hygiene, REPO_ROOT; import sys; sys.exit(1) if check_secret_hygiene(REPO_ROOT) else sys.exit(0)"; fi'
-        language: system
-        pass_filenames: false
-
       - id: actionlint
-        name: Lint GitHub Actions Workflows (actionlint)
+        name: Lint GitHub Actions workflows (actionlint)
         entry: pixi run actionlint
         language: system
-        files: ^\.github/workflows/.*\.ya?ml$
+        files: '^\.github/workflows/.*\.ya?ml$'
         types: [yaml]
         pass_filenames: true
 
       - id: zizmor
-        name: Security Audit GitHub Actions (zizmor)
+        name: Security audit GitHub Actions (zizmor)
         entry: pixi run zizmor
+        args: ['--strict-collection', '--min-severity=low', '.github/workflows/']
         language: system
-        files: ^\.github/workflows/.*\.ya?ml$
+        files: '^\.github/workflows/.*\.ya?ml$'
         types: [yaml]
         pass_filenames: false
-        args: [".github/workflows/"]

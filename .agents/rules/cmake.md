@@ -1,77 +1,95 @@
-# Rule: Modern CMake 4.4.3+ Build Orchestration Standards
+---
+trigger: glob
+description: Modern CMake 4.5+ target-based build orchestration, Schema v11 presets, CPS/SBOM packaging, and gersemi formatting rules.
+globs: "CMakeLists.txt, CMakePresets.json, cmake/**/*.cmake, .gersemirc"
+---
 
-- **Applies to**: `CMakeLists.txt`, `CMakePresets.json`, `cmake/*.cmake`
+# Rule: Modern CMake 4.5+ Build Orchestration Standards
+
+- **Applies to**: `CMakeLists.txt`, `CMakePresets.json`, `cmake/*.cmake`, `.gersemirc`
 - **Skill Reference**: `/cmake-pro`
 
 ---
 
-## 1. Core Principles & Version Requirements
+## 1. Core Principles, Diagnostics & Version Requirements
 
-1. **Minimum Version**:
+1. **CMake 4.5+ Baseline & Guards**:
+   - Require `cmake_minimum_required(VERSION 4.5)`, declare `SPDX_LICENSE "MIT"` and `COMPAT_VERSION` on `project()`,
+     forbid in-source builds, and set `CMAKE_CXX_SCAN_FOR_MODULES OFF`.
 
-   ```cmake
-   cmake_minimum_required(VERSION 4.4.3)
-   ```
+   - Enforce strict CMake 4.5 diagnostics at configure time:
+
+     ```cmake
+     cmake_diagnostic(PROMOTE CMD_STRICT WARN)
+     cmake_diagnostic(SET CMD_NON_TARGET_DIRECTIVE SEND_ERROR)
+     cmake_diagnostic(SET CMD_INSTALL_ABSOLUTE_DESTINATION WARN)
+     ```
 
 2. **Target-Based CMake Only**:
-   - Global commands (`include_directories`, `link_libraries`, `add_definitions`, `add_compile_options`) are strictly
-     forbidden.
-   - Always use target commands:
-     - `target_include_directories(<target> <INTERFACE|PUBLIC|PRIVATE> ...)`
-     - `target_link_libraries(<target> <INTERFACE|PUBLIC|PRIVATE> ...)`
-     - `target_compile_features(<target> <INTERFACE|PUBLIC|PRIVATE> c_std_23)`
-     - `target_compile_options(<target> <INTERFACE|PUBLIC|PRIVATE> ...)`
+   - Directory-wide commands (`include_directories`, `link_libraries`, `add_definitions`, `add_compile_options`) are
+     strictly forbidden.
+   - Use `target_sources(... FILE_SET HEADERS)`, `target_include_directories()`, `target_link_libraries()`,
+     `target_compile_features(... c_std_23 / cxx_std_23)`, and `$<BUILD_INTERFACE:...>` generator expressions on warning
+     flags.
+3. **No Network Downloads**:
+   - Never use `FetchContent` or `ExternalProject_Add` to download dependencies during configure/build; resolve packages
+     strictly from the hermetic Pixi (`$CONDA_PREFIX`) and Alire (`alr`) environments via `find_package()`.
 
 ---
 
-## 2. Modular Architecture (`cmake/`)
+## 2. Modular Architecture (`cmake/`) & Packaging
 
-1. **Clean Root `CMakeLists.txt`**:
-   - Keep root CMake declarative.
-   - Delegate helper logic to `cmake/`:
-     - `cmake/FindAlire.cmake`: Hybrid Alire 2.1+ crate discovery and GPRbuild static library integration.
-     - `cmake/CompilerWarnings.cmake`: Strict warning sets per compiler.
-     - `cmake/ProjectOptions.cmake`: Output dirs, position-independent code, IPO/LTO, compiler launchers.
-     - `cmake/Sanitizers.cmake`: Dynamic ASan, UBSan, TSan configuration.
-2. **Register Module Path**:
-
-   ```cmake
-   list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-   ```
+1. **Scoped Helper Modules (`block()`)**:
+   - Wrap module internals in `block(SCOPE_FOR VARIABLES POLICIES DIAGNOSTICS)` and propagate only explicit outputs:
+     - `cmake/FindAlire.cmake`: Discovers `alr` (including `$ENV{HOME}/.local/bin`) and integrates GPRbuild static/QEMU
+       artifacts with complete source `DEPENDS` lists.
+     - `cmake/ProjectOptions.cmake`: Configures `ccache`, `LLD` linker detection, PIC/IPO, and
+       `-fno-exceptions -fno-rtti` (`ENABLE_EXCEPTIONS` / `ENABLE_RTTI` default `OFF` on C++).
+     - `cmake/CompilerWarnings.cmake`: Language-scoped C23 and C++23 warning sets under `$<BUILD_INTERFACE:...>`.
+     - `cmake/Sanitizers.cmake`: Configures AddressSanitizer, UndefinedBehaviorSanitizer, and ThreadSanitizer
+       (`ENABLE_SANITIZER_ADDRESS`, `ENABLE_SANITIZER_UNDEFINED`, `ENABLE_SANITIZER_THREAD`, `ENABLE_TSAN`).
+2. **CPS & SPDX 3.0.1 SBOM Export**:
+   - Export Common Package Specification metadata via `install(PACKAGE_INFO ... LOWER_CASE_FILE)` and Software Bill of
+     Materials via `install(SBOM ... FORMAT spdx-3.0.1+json)` (wrapped in `# gersemi: off` / `# gersemi: on` if needed).
 
 ---
 
-## 3. CMakePresets.json (v10+ Schema) Workflows
+## 3. `CMakePresets.json` (Schema v11) Workflows
 
-1. **Sole User Interface**:
-   - Agents and CI must invoke CMake exclusively through presets:
+1. **Schema v11 Pin & Sole Interface**:
+   - `CMakePresets.json` uses `"version": 11` and `"cmakeMinimumRequired": 4.5.0` (pinned at v11, the maximum schema
+     supported by VS Code / Antigravity `ms-vscode.cmake-tools`), inheriting from hidden `base` and `pixi-base`
+     (`$env{CONDA_PREFIX}`, `clang`/`clang++`, Ninja, `CMAKE_EXPORT_COMPILE_COMMANDS=ON`,
+     `CMAKE_VERIFY_INTERFACE_HEADER_SETS=ON`).
+
+   - Always configure, build, and test via presets (`${sourceDir}/build/${presetName}`):
 
      ```bash
-     cmake --workflow --preset host-sim-debug
+     pixi run cmake --workflow --preset host-sim-debug
      ```
 
 2. **Standard Presets**:
-   - `host-sim-debug`: Host SIL cyclic demo with ASan/UBSan.
-   - `host-sim-asan`: Host SIL build with address and undefined behavior sanitizers.
-   - `host-release`: Optimized Host SIL build.
-3. **Out-of-Source Build Directories**:
-   - Build trees reside in `${sourceDir}/build/${presetName}`.
-4. **Native Compilation Database**:
-   - Always configure `"CMAKE_EXPORT_COMPILE_COMMANDS": "ON"`.
-   - Never write compilation databases to the repository root.
+   - **Halos Dual-Tier Presets**:
+     - `host-sim-debug`: Debug Host SIL build (`AEGIS_TARGET_MODE=host_sim`) + CTest (`aunit`, `gtest`, `python`, `qemu`
+       smoke). Does **not** enable sanitizers.
+     - `host-sim-asan`: Host SIL build + tests instrumented with **ASan + UBSan**.
+     - `host-release`: Optimized (`RelWithDebInfo`/`Release`) Host SIL build.
+     - `qemu-arm64`: Bare-metal ARM64 (`AEGIS_TARGET_MODE=qemu_virt`) ELF build + QEMU PL011 smoke verification.
+   - **Standardized Developer & CI Presets**:
+     - `dev-debug`, `ci-debug`, `dev-release`: Standardized debug/CI/release workflows aligned across sibling repos.
+     - `ci-tsan`: Host SIL build + GoogleTest suite instrumented with **ThreadSanitizer (TSan)** (`pixi run test-tsan`).
 
 ---
 
-## 4. Code Formatting & Quality
+## 4. Formatting & Code Style (`gersemi`)
 
-1. **Gersemi Formatter**:
-   - CMake files must be formatted using `gersemi` (indent 2, line length 100).
-   - Verify formatting in CI:
+- Format and check all CMake files via `.gersemirc` (`indent: 4`, `line_length: 100`,
+  `list_expansion: favour-inlining`), executed through the isolated `cmake-fmt` Pixi feature environment:
 
-     ```bash
-     gersemi --check CMakeLists.txt cmake/*.cmake
-     ```
+  ```bash
+  pixi run cmake-format
+  pixi run cmake-format-check
+  ```
 
-2. **Naming Conventions**:
-   - Commands: lowercase (`add_library`, `target_link_libraries`).
-   - Keywords / Variables: UPPERCASE (`INTERFACE`, `PUBLIC`, `CMAKE_BUILD_TYPE`).
+- Commands are lowercase (`add_library`, `target_sources`); keywords and cache variables are UPPERCASE (`PUBLIC`,
+  `PRIVATE`, `FILE_SET`, `HEADERS`).

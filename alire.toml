@@ -5,7 +5,7 @@ version = "0.1.0-dev"
 authors = ["Jamie LaPointe"]
 maintainers = ["Jamie LaPointe <jamielapointe@google.com>"]
 maintainers-logins = ["jamielapointe"]
-licenses = "MIT OR Apache-2.0 WITH LLVM-exception"
+licenses = "MIT"
 website = "https://github.com/jamielapointe/aegis-spark"
 tags = ["ada", "spark", "c23", "robotics", "safety", "halos"]
 
@@ -15,7 +15,7 @@ executables = ["aegis_spark"]
 "*" = "validation"
 
 [[depends-on]]
-gnatprove = "^16.1.0"
+gnatprove = "^16.2.0"
 
 [[depends-on]]
 sparklib = "^16.1.0"
