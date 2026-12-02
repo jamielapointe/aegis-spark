@@ -1,11 +1,11 @@
 #include <gtest/gtest.h>
 
-#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <thread>
 #include <vector>
 
-#include "aegis_spark.h"
+#include "halos_mailbox.h"
 
 class HalosMailboxSpscTest : public ::testing::Test {
  protected:
@@ -78,7 +78,7 @@ TEST_F(HalosMailboxSpscTest, QueueCapacityAndFullHandling) {
   // Capacity is 16 slots. Push until full.
   uint32_t pushed_count = 0;
   for (uint64_t i = 0; i < AEGIS_MAILBOX_CAPACITY + 4; ++i) {
-    uint64_t const now_ns = 1'000'000ULL + i * 10'000ULL;
+    uint64_t const now_ns = 1'000'000ULL + (i * 10'000ULL);
     enum halos_mailbox_status const rc = aegis_mailbox_try_push(
         &channel_, HALOS_MSG_TORQUE_CMD, 0U, now_ns, &payload);
     if (rc == HALOS_MBX_OK) {
@@ -94,7 +94,7 @@ TEST_F(HalosMailboxSpscTest, QueueCapacityAndFullHandling) {
   // Pop all 16 messages
   for (uint64_t i = 0; i < pushed_count; ++i) {
     struct halos_mailbox_msg popped{};
-    uint64_t const now_ns = 1'000'000ULL + i * 10'000ULL + 50'000ULL;
+    uint64_t const now_ns = 1'000'000ULL + (i * 10'000ULL) + 50'000ULL;
     enum halos_mailbox_status const rc =
         aegis_mailbox_try_pop(&channel_, now_ns, &popped);
     EXPECT_EQ(rc, HALOS_MBX_OK);
@@ -127,12 +127,12 @@ TEST_F(HalosMailboxSpscTest, ConcurrentHighThroughputStreaming) {
   received_sequences.reserve(kMessageCount);
 
   // Consumer thread
-  std::jthread consumer([this, &received_sequences]() {
+  std::jthread consumer([this, &received_sequences] {
     uint64_t count = 0;
     while (count < kMessageCount) {
       struct halos_mailbox_msg msg{};
       // Timestamp simulated to always be fresh relative to message timestamp
-      uint64_t const now_ns = (count + 1ULL) * 1'000ULL + 100ULL;
+      uint64_t const now_ns = ((count + 1ULL) * 1'000ULL) + 100ULL;
       enum halos_mailbox_status const rc =
           aegis_mailbox_try_pop(&channel_, now_ns, &msg);
       if (rc == HALOS_MBX_OK) {
@@ -149,7 +149,7 @@ TEST_F(HalosMailboxSpscTest, ConcurrentHighThroughputStreaming) {
   });
 
   // Producer thread
-  std::jthread producer([this]() {
+  std::jthread producer([this] {
     struct halos_trajectory_payload payload{};
 
     for (uint64_t seq = 0; seq < kMessageCount; ++seq) {

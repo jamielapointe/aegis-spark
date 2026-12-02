@@ -3,47 +3,48 @@
 import ctypes
 import math
 
-from hypothesis import given
-from hypothesis import settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from tests.python.aegis_ffi import HALOS_DOF_COUNT
-from tests.python.aegis_ffi import HALOS_MAX_CMD_AGE_NS
-from tests.python.aegis_ffi import MAX_HARDWARE_TORQUE_NM
-from tests.python.aegis_ffi import AegisUartCtrlReg
-from tests.python.aegis_ffi import AegisUartDataReg
-from tests.python.aegis_ffi import AegisUartStatusReg
-from tests.python.aegis_ffi import HalosHsmState
-from tests.python.aegis_ffi import HalosHsmStatus
-from tests.python.aegis_ffi import HalosJointCmd
-from tests.python.aegis_ffi import HalosKinematicCmd
-from tests.python.aegis_ffi import HalosMailboxStatus
-from tests.python.aegis_ffi import HalosMsgType
-from tests.python.aegis_ffi import HalosSafetyEnvelope
-from tests.python.aegis_ffi import HalosSafetyState
-from tests.python.aegis_ffi import HalosStatus
-from tests.python.aegis_ffi import HalosTrajectoryPayload
-from tests.python.aegis_ffi import HalosWatchdogState
-from tests.python.aegis_ffi import HalosWatchdogStatus
-from tests.python.aegis_ffi import SafeTorqueArray
-from tests.python.aegis_ffi import get_lib
-from tests.python.aegis_ffi import get_mock_uart0_baud
-from tests.python.aegis_ffi import get_mock_uart0_cr
-from tests.python.aegis_ffi import get_mock_uart0_dr
-from tests.python.aegis_ffi import get_mock_uart0_sr
-from tests.python.aegis_ffi import intercept_joint_cmd
-from tests.python.aegis_ffi import kinematics_create
-from tests.python.aegis_ffi import kinematics_intercept
-from tests.python.aegis_ffi import mailbox_crc
-from tests.python.aegis_ffi import mailbox_create
-from tests.python.aegis_ffi import mailbox_pop
-from tests.python.aegis_ffi import mailbox_push
-from tests.python.aegis_ffi import set_mock_uart0_baud
-from tests.python.aegis_ffi import set_mock_uart0_cr
-from tests.python.aegis_ffi import set_mock_uart0_dr
-from tests.python.aegis_ffi import set_mock_uart0_sr
-from tests.python.aegis_ffi import watchdog_create
-from tests.python.aegis_ffi import watchdog_pet
+from tests.python.aegis_ffi import (
+    HALOS_DOF_COUNT,
+    HALOS_MAX_CMD_AGE_NS,
+    MAX_HARDWARE_TORQUE_NM,
+    AegisUartCtrlReg,
+    AegisUartDataReg,
+    AegisUartStatusReg,
+    HalosHsmState,
+    HalosHsmStatus,
+    HalosJointCmd,
+    HalosKinematicCmd,
+    HalosMailboxStatus,
+    HalosMsgType,
+    HalosSafetyEnvelope,
+    HalosSafetyState,
+    HalosStatus,
+    HalosTrajectoryPayload,
+    HalosWatchdogState,
+    HalosWatchdogStatus,
+    SafeTorqueArray,
+    get_lib,
+    get_mock_uart0_baud,
+    get_mock_uart0_cr,
+    get_mock_uart0_dr,
+    get_mock_uart0_sr,
+    intercept_joint_cmd,
+    kinematics_create,
+    kinematics_intercept,
+    mailbox_crc,
+    mailbox_create,
+    mailbox_pop,
+    mailbox_push,
+    set_mock_uart0_baud,
+    set_mock_uart0_cr,
+    set_mock_uart0_dr,
+    set_mock_uart0_sr,
+    watchdog_create,
+    watchdog_pet,
+)
 
 
 def create_envelope(
@@ -92,7 +93,13 @@ arbitrary_torques = st.lists(
 
 # Strategy generating valid in-bounds torques
 valid_torques = st.lists(
-    st.floats(min_value=-100.0, max_value=100.0, allow_nan=False, allow_infinity=False, width=32),
+    st.floats(
+        min_value=-100.0,
+        max_value=100.0,
+        allow_nan=False,
+        allow_infinity=False,
+        width=32,
+    ),
     min_size=HALOS_DOF_COUNT,
     max_size=HALOS_DOF_COUNT,
 )
@@ -121,7 +128,7 @@ def test_invariant_1_zero_torque_on_error(
 
     if status != HalosStatus.HALOS_OK:
         assert all(math.isclose(t, 0.0, abs_tol=1e-7) for t in safe_torques), (
-            f'Expected zero torques on error status={status}, got {safe_torques}'
+            f"Expected zero torques on error status={status}, got {safe_torques}"
         )
 
 
@@ -147,7 +154,9 @@ def test_invariant_2_fault_latch_immutability(
     # Step 2: Send completely fresh, valid nominal command to the latched safety gate
     now_ns = cmd_ts + 1_000_000
     cmd_nominal = create_cmd(cmd_ts, nominal_torques)
-    updated_env, safe_torques, status = intercept_joint_cmd(env_latched, cmd_nominal, now_ns)
+    updated_env, safe_torques, status = intercept_joint_cmd(
+        env_latched, cmd_nominal, now_ns
+    )
 
     assert status == HalosStatus.HALOS_ERR_NOT_ACTIVE
     assert updated_env.state == HalosSafetyState.HALOS_STATE_FAULT_ESTOP
@@ -256,10 +265,10 @@ def test_c23_spark_abi_layout_and_sizeof_parity() -> None:
 
     # In-RAM mock MMIO symbol memory sizes in libaegis_spark
     lib = get_lib()
-    assert ctypes.sizeof(ctypes.c_uint32.in_dll(lib, 'aegis_mock_uart0_dr')) == 4
-    assert ctypes.sizeof(ctypes.c_uint32.in_dll(lib, 'aegis_mock_uart0_sr')) == 4
-    assert ctypes.sizeof(ctypes.c_uint32.in_dll(lib, 'aegis_mock_uart0_cr')) == 4
-    assert ctypes.sizeof(ctypes.c_uint32.in_dll(lib, 'aegis_mock_uart0_baud')) == 4
+    assert ctypes.sizeof(ctypes.c_uint32.in_dll(lib, "aegis_mock_uart0_dr")) == 4
+    assert ctypes.sizeof(ctypes.c_uint32.in_dll(lib, "aegis_mock_uart0_sr")) == 4
+    assert ctypes.sizeof(ctypes.c_uint32.in_dll(lib, "aegis_mock_uart0_cr")) == 4
+    assert ctypes.sizeof(ctypes.c_uint32.in_dll(lib, "aegis_mock_uart0_baud")) == 4
 
 
 def test_mock_mmio_registers_python_access() -> None:
@@ -280,19 +289,19 @@ def test_mock_mmio_registers_python_access() -> None:
     assert get_mock_uart0_baud() == 115200
 
     # Structured bitfield overlay access matching C23 / SPARK Ada
-    dr_struct = AegisUartDataReg.in_dll(lib, 'aegis_mock_uart0_dr')
+    dr_struct = AegisUartDataReg.in_dll(lib, "aegis_mock_uart0_dr")
     assert ctypes.sizeof(dr_struct) == 4
     assert dr_struct.data == 0x42
     assert dr_struct.reserved == 0
 
-    sr_struct = AegisUartStatusReg.in_dll(lib, 'aegis_mock_uart0_sr')
+    sr_struct = AegisUartStatusReg.in_dll(lib, "aegis_mock_uart0_sr")
     assert ctypes.sizeof(sr_struct) == 4
     assert sr_struct.tx_empty == 1
     assert sr_struct.rx_full == 0
     assert sr_struct.busy == 1
     assert sr_struct.err_ovr == 0
 
-    cr_struct = AegisUartCtrlReg.in_dll(lib, 'aegis_mock_uart0_cr')
+    cr_struct = AegisUartCtrlReg.in_dll(lib, "aegis_mock_uart0_cr")
     assert ctypes.sizeof(cr_struct) == 4
     assert cr_struct.enable == 1
     assert cr_struct.tx_en == 1
@@ -324,7 +333,9 @@ def test_hypothesis_6dof_kinematics_envelope_and_fail_safe_latch(
     torques: list[float],
 ) -> None:
     """Property test verifying 6-DOF kinematic envelope clamping and zeroing on violations."""
-    state = kinematics_create(pos_limit=3.14, vel_limit=10.0, torque_limit=100.0, jerk_limit=50.0)
+    state = kinematics_create(
+        pos_limit=math.pi, vel_limit=10.0, torque_limit=100.0, jerk_limit=50.0
+    )
     state.hsm.state = int(HalosHsmState.HALOS_HSM_ACTIVE)
 
     cmd = HalosKinematicCmd()
@@ -341,7 +352,8 @@ def test_hypothesis_6dof_kinematics_envelope_and_fail_safe_latch(
         if not (math.isfinite(p) and math.isfinite(v) and math.isfinite(t)):
             is_valid = False
             break
-        if abs(p) > 3.14 or abs(v) > 10.0 or abs(t) > 100.0 or abs(t) > 50.0:
+        pos_bound = float(state.limits.max_abs_position_rad[i])
+        if abs(p) > pos_bound or abs(v) > 10.0 or abs(t) > 100.0 or abs(t) > 50.0:
             is_valid = False
             break
 
@@ -355,8 +367,14 @@ def test_hypothesis_6dof_kinematics_envelope_and_fail_safe_latch(
     else:
         assert status == HalosHsmStatus.HALOS_HSM_OK
         assert state.hsm.state == HalosHsmState.HALOS_HSM_ACTIVE
-        assert all(math.isclose(safe_tau[i], torques[i], abs_tol=1e-5) for i in range(HALOS_DOF_COUNT))
-        assert all(math.isclose(safe_vel[i], velocities[i], abs_tol=1e-5) for i in range(HALOS_DOF_COUNT))
+        assert all(
+            math.isclose(safe_tau[i], torques[i], abs_tol=1e-5)
+            for i in range(HALOS_DOF_COUNT)
+        )
+        assert all(
+            math.isclose(safe_vel[i], velocities[i], abs_tol=1e-5)
+            for i in range(HALOS_DOF_COUNT)
+        )
 
 
 @settings(max_examples=300, deadline=None)
@@ -395,17 +413,35 @@ def test_hypothesis_windowed_watchdog_timing_invariants(
 @settings(max_examples=200, deadline=None)
 @given(
     pos=st.lists(
-        st.floats(min_value=-10.0, max_value=10.0, allow_nan=False, allow_infinity=False, width=32),
+        st.floats(
+            min_value=-10.0,
+            max_value=10.0,
+            allow_nan=False,
+            allow_infinity=False,
+            width=32,
+        ),
         min_size=HALOS_DOF_COUNT,
         max_size=HALOS_DOF_COUNT,
     ),
     vel=st.lists(
-        st.floats(min_value=-5.0, max_value=5.0, allow_nan=False, allow_infinity=False, width=32),
+        st.floats(
+            min_value=-5.0,
+            max_value=5.0,
+            allow_nan=False,
+            allow_infinity=False,
+            width=32,
+        ),
         min_size=HALOS_DOF_COUNT,
         max_size=HALOS_DOF_COUNT,
     ),
     tau=st.lists(
-        st.floats(min_value=-20.0, max_value=20.0, allow_nan=False, allow_infinity=False, width=32),
+        st.floats(
+            min_value=-20.0,
+            max_value=20.0,
+            allow_nan=False,
+            allow_infinity=False,
+            width=32,
+        ),
         min_size=HALOS_DOF_COUNT,
         max_size=HALOS_DOF_COUNT,
     ),
@@ -428,7 +464,9 @@ def test_hypothesis_mailbox_spsc_crc_and_payload_roundtrip(
 
     crc = mailbox_crc(payload)
     now_ns = 2_000_000
-    push_rc = mailbox_push(chan, HalosMsgType.HALOS_MSG_KINEMATIC_CMD, 0, now_ns, payload)
+    push_rc = mailbox_push(
+        chan, HalosMsgType.HALOS_MSG_KINEMATIC_CMD, 0, now_ns, payload
+    )
     assert push_rc == HalosMailboxStatus.HALOS_MBX_OK
 
     pop_msg, pop_rc = mailbox_pop(chan, now_ns + 50_000)

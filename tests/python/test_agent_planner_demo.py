@@ -5,48 +5,49 @@ import math
 
 import pytest
 
-from simulation.agent_planner_demo.agent import TrajectoryPlannerAgent
-from simulation.agent_planner_demo.agent import inject_fault_test_pattern
-from simulation.agent_planner_demo.agent import inspect_safety_limits
-from simulation.agent_planner_demo.agent import plan_trajectory_waypoint
-from simulation.agent_planner_demo.runner import SimulationConfig
-from simulation.agent_planner_demo.runner import main
-from simulation.agent_planner_demo.runner import run_simulation
+from simulation.agent_planner_demo.agent import (
+    TrajectoryPlannerAgent,
+    inject_fault_test_pattern,
+    inspect_safety_limits,
+    plan_trajectory_waypoint,
+)
+from simulation.agent_planner_demo.runner import SimulationConfig, main, run_simulation
 from simulation.agent_planner_demo.safety_bridge import SafetyBridge
 from simulation.agent_planner_demo.telemetry import TelemetryDashboard
-from simulation.agent_planner_demo.trajectory import TrajectoryGenerator
-from simulation.agent_planner_demo.trajectory import TrajectoryMode
-from tests.python.aegis_ffi import HALOS_DOF_COUNT
-from tests.python.aegis_ffi import HALOS_HSM_RESET_MAGIC
-from tests.python.aegis_ffi import HalosFaultCode
-from tests.python.aegis_ffi import HalosHsmState
-from tests.python.aegis_ffi import HalosHsmStatus
+from simulation.agent_planner_demo.trajectory import TrajectoryGenerator, TrajectoryMode
+from tests.python.aegis_ffi import (
+    HALOS_DOF_COUNT,
+    HALOS_HSM_RESET_MAGIC,
+    HalosFaultCode,
+    HalosHsmState,
+    HalosHsmStatus,
+)
 
 
 @pytest.mark.unit
 def test_antigravity_agent_initialization_and_metadata() -> None:
     """Verify that TrajectoryPlannerAgent initializes offline without external API keys."""
     agent = TrajectoryPlannerAgent()
-    assert agent.model_name == 'mock-trajectory-planner-v1'
+    assert agent.model_name == "mock-trajectory-planner-v1"
 
     caps = agent.describe_capabilities()
-    assert caps['offline_only'] is True
-    assert caps['external_api_keys_required'] is False
-    assert caps['dof'] == HALOS_DOF_COUNT
-    assert math.isclose(caps['limits']['max_torque_nm'], 50.0)
+    assert caps["offline_only"] is True
+    assert caps["external_api_keys_required"] is False
+    assert caps["dof"] == HALOS_DOF_COUNT
+    assert math.isclose(caps["limits"]["max_torque_nm"], 50.0)
 
     # Verify custom tools
     wp_str = plan_trajectory_waypoint(1, 6)
-    assert 'Step 1' in wp_str
-    assert '6-DOF' in wp_str
+    assert "Step 1" in wp_str
+    assert "6-DOF" in wp_str
 
     limits_str = inspect_safety_limits()
-    assert '50.0 Nm' in limits_str
-    assert '[0.5ms, 5.0ms]' in limits_str
+    assert "50.0 Nm" in limits_str
+    assert "[0.5ms, 5.0ms]" in limits_str
 
-    fault_str = inject_fault_test_pattern('torque', 10)
-    assert 'Step 10' in fault_str
-    assert 'torque' in fault_str
+    fault_str = inject_fault_test_pattern("torque", 10)
+    assert "Step 10" in fault_str
+    assert "torque" in fault_str
 
 
 @pytest.mark.unit
@@ -66,7 +67,9 @@ def test_nominal_trajectory_streaming_passes_safely() -> None:
 
         for i in range(HALOS_DOF_COUNT):
             assert math.isclose(res.safe_torque_nm[i], cmd.torque_nm[i], abs_tol=1e-5)
-            assert math.isclose(res.safe_velocity_rad[i], cmd.velocity_rad[i], abs_tol=1e-5)
+            assert math.isclose(
+                res.safe_velocity_rad[i], cmd.velocity_rad[i], abs_tol=1e-5
+            )
 
 
 @pytest.mark.unit
@@ -297,27 +300,29 @@ def test_headless_telemetry_rendering() -> None:
     dashboard.stop()
 
     output = buf.getvalue()
-    assert 'Aegis-SPARK: NVIDIA Halos / IGX Thor FSI Safety Supervisor' in output
-    assert 'ACTIVE' in output
-    assert 'FAULT_ESTOP' in output
-    assert 'CLAMPED 0.0' in output
+    assert "Aegis-SPARK: NVIDIA Halos / IGX Thor FSI Safety Supervisor" in output
+    assert "ACTIVE" in output
+    assert "FAULT_ESTOP" in output
+    assert "CLAMPED 0.0" in output
 
 
 @pytest.mark.unit
 def test_cli_runner_execution() -> None:
     """Verify full CLI simulation execution across nominal, adversarial, and all scenarios."""
     # Test nominal
-    cfg_nom = SimulationConfig(steps=15, rate_hz=0.0, headless=True, mode='nominal')
+    cfg_nom = SimulationConfig(steps=15, rate_hz=0.0, headless=True, mode="nominal")
     results_nom = run_simulation(cfg_nom)
     assert len(results_nom) == 15
     assert all(r.is_safe for r in results_nom)
 
     # Test adversarial
-    cfg_adv = SimulationConfig(steps=25, rate_hz=0.0, adversarial_step=10, headless=True, mode='adversarial')
+    cfg_adv = SimulationConfig(
+        steps=25, rate_hz=0.0, adversarial_step=10, headless=True, mode="adversarial"
+    )
     results_adv = run_simulation(cfg_adv)
     assert len(results_adv) == 25
     assert all(results_adv[i].is_safe for i in range(10))
     assert all(not results_adv[i].is_safe for i in range(10, 25))
 
     # Test main entrypoint
-    assert main(['--steps', '10', '--headless', '--mode', 'nominal']) == 0
+    assert main(["--steps", "10", "--headless", "--mode", "nominal"]) == 0

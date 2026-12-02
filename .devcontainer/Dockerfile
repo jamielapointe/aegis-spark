@@ -1,8 +1,9 @@
-# DevContainer for Aegis-SPARK: Ubuntu 24.04 (Noble Numbat)
-FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
+# DevContainer for Aegis-SPARK: Ubuntu 24.04 (Noble Numbat, multi-arch pinned)
+FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04@sha256:d94c97dd9cacf183d0a6fd12a8e87b526e9e928307674ae9c94139139c0c6eae
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG ALR_VERSION=2.1.1
+ARG PIXI_VERSION=v0.85.0
 
 # Install system dependencies, cross-compilers, QEMU ARM64, and build utilities
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -37,10 +38,11 @@ RUN ARCH=$(uname -m) && \
     chmod +x /usr/local/bin/alr && \
     rm -rf /tmp/alr.zip /tmp/alr_extracted
 
-# Install Pixi package manager
-RUN curl -fsSL "https://pixi.sh/install.sh" | bash && \
+# Install pinned Pixi package manager
+RUN PIXI_VERSION="${PIXI_VERSION}" curl -fsSL "https://pixi.sh/install.sh" | bash && \
     mv /root/.pixi/bin/pixi /usr/local/bin/pixi && \
-    chmod +x /usr/local/bin/pixi
+    chmod +x /usr/local/bin/pixi && \
+    rm -rf /root/.pixi
 
 USER vscode
 ENV PATH="/home/vscode/.local/bin:/usr/local/bin:${PATH}"

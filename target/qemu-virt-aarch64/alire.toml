@@ -3,9 +3,10 @@ description = "Bare-metal ARM64 QEMU target for Aegis-SPARK"
 version = "0.1.0-dev"
 
 authors = ["Jamie LaPointe"]
-maintainers = ["Jamie LaPointe <jamie.lapointe@gmail.com>"]
+maintainers = ["Jamie LaPointe <jamielapointe@google.com>"]
 maintainers-logins = ["jamielapointe"]
-licenses = "Apache-2.0"
+licenses = "MIT"
+website = "https://github.com/jamielapointe/aegis-spark"
 
 executables = ["aegis_spark_qemu"]
 

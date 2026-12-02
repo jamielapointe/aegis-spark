@@ -1,5 +1,5 @@
 # =============================================================================
-# aegis-spark .gitignore (SPARK Ada 2022 + ISO C23 + Python 3.14.7)
+# aegis-spark .gitignore (SPARK Ada 2022 + ISO C23/C++23 + Python 3.15)
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -86,7 +86,7 @@ uv.lock
 node_modules/
 
 # -----------------------------------------------------------------------------
-# 3. C23 / Clang / GCC / Linker / Sanitizer Artifacts
+# 3. C23 / C++23 / Clang / GCC / Linker / Sanitizer Artifacts
 # -----------------------------------------------------------------------------
 # Out-of-source build directories
 build/
@@ -139,9 +139,11 @@ build.ninja
 *.profraw
 *.profdata
 
-# Compiler & static analyzer caches
+# Compiler, hook runner, and static analyzer caches
 .cache/
 .ccache/
+.clangd/
+.prek/
 
 # -----------------------------------------------------------------------------
 # 4. Python Packaging, Bytecode & Testing Caches
@@ -181,9 +183,12 @@ cover/
 .tox/
 .nox/
 
-# Type checking, linting, and markdown linter caches
+# Type checking, linting, TOML, and Markdown linter caches
+.basedpyright/
 .mypy_cache/
 .ruff_cache/
+.ty_cache/
+.tombi/
 .dmypy.json
 dmypy.json
 .pyre/
@@ -228,9 +233,13 @@ secrets.toml
 # -----------------------------------------------------------------------------
 # 8. Agent Orchestration, Scratch & Ephemeral Metadata
 # -----------------------------------------------------------------------------
-# Note: Permanent Antigravity 2.29.0 rules live in AGENTS.md and .agents/rules/
+# Note: Permanent Antigravity 2.34.0 rules live in AGENTS.md and .agents/rules/
+.agents/scratch/
+.agents/swarm/
 .agents/teamwork/
 .agents/teamwork/**
+.agents/tmp/
+.agents/workflows/
 .gemini/
 .antigravity/
 .claude/

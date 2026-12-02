@@ -1,8 +1,11 @@
 #include "halos_mailbox.h"
 
 #include <stdatomic.h>
+#include <stdckdint.h>  // IWYU pragma: keep
 #include <stddef.h>
 #include <stdint.h>
+
+static constexpr uint64_t AEGIS_MAILBOX_MAX_AGE_NS = 5'000'000ULL;
 
 // Static Host SIL simulation channel instance (64-byte cache line aligned)
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
@@ -74,7 +77,7 @@ enum halos_mailbox_status aegis_mailbox_init(struct aegis_mailbox_channel* chan,
   }
 
   for (size_t i = 0U; i < AEGIS_MAILBOX_CAPACITY; ++i) {
-    chan->slots[i] = (struct halos_mailbox_msg){0};
+    chan->slots[i] = (struct halos_mailbox_msg){};
   }
 
   return HALOS_MBX_OK;
@@ -180,8 +183,9 @@ enum halos_mailbox_status aegis_mailbox_try_pop(
     return HALOS_MBX_ERR_CRC_MISMATCH;
   }
 
-  if (now_ns < msg_out->header.timestamp_ns ||
-      (now_ns - msg_out->header.timestamp_ns) > 5000000ULL) {
+  uint64_t age_ns = 0ULL;
+  if (ckd_sub(&age_ns, now_ns, msg_out->header.timestamp_ns) ||
+      age_ns > AEGIS_MAILBOX_MAX_AGE_NS) {
     return HALOS_MBX_ERR_STALE_TIMESTAMP;
   }
 

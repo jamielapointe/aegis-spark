@@ -1,4 +1,14 @@
 ---
+# .clang-format - Google Style Guide for ISO C23 & ISO C++23 (LLVM Clang 23.1+)
+# Enforces left pointer/reference alignment (int* p, const Foo& x) and
+# deterministic include regrouping (/c-pro & /cpp-pro v3).
 BasedOnStyle: Google
 Language: Cpp
+Standard: Latest
+ColumnLimit: 80
+DerivePointerAlignment: false
+PointerAlignment: Left
+AllowShortFunctionsOnASingleLine: InlineOnly
+IncludeBlocks: Regroup
+SortIncludes: CaseSensitive
 ...

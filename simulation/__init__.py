@@ -1,1 +1,0 @@
-"""Aegis-SPARK Simulation package."""

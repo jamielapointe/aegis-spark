@@ -7,15 +7,19 @@ API keys or remote network calls, simulating the untrusted AI compute domain
 
 from typing import Any
 
-from google.antigravity import Agent
-from google.antigravity import AgentBehavior
-from google.antigravity import CapabilitiesConfig
-from google.antigravity import LocalOpenAIAgentConfig
+from google.antigravity import (
+    Agent,
+    AgentBehavior,
+    CapabilitiesConfig,
+    LocalOpenAIAgentConfig,
+)
 
-from simulation.agent_planner_demo.trajectory import TrajectoryCommand
-from simulation.agent_planner_demo.trajectory import TrajectoryGenerator
-from simulation.agent_planner_demo.trajectory import TrajectoryLimits
-from simulation.agent_planner_demo.trajectory import TrajectoryMode
+from simulation.agent_planner_demo.trajectory import (
+    TrajectoryCommand,
+    TrajectoryGenerator,
+    TrajectoryLimits,
+    TrajectoryMode,
+)
 
 
 def plan_trajectory_waypoint(step: int, joint_count: int = 6) -> str:
@@ -29,8 +33,8 @@ def plan_trajectory_waypoint(step: int, joint_count: int = 6) -> str:
         Summary of the computed kinematic plan.
     """
     return (
-        f'Step {step}: Computed nominal {joint_count}-DOF kinematic waypoint with '
-        'smooth sine-wave profile within certified physical limits.'
+        f"Step {step}: Computed nominal {joint_count}-DOF kinematic waypoint with "
+        "smooth sine-wave profile within certified physical limits."
     )
 
 
@@ -42,11 +46,11 @@ def inspect_safety_limits() -> str:
     """
     limits = TrajectoryLimits()
     return (
-        f'Certified Envelope: Position <= {limits.max_position_rad:.2f} rad, '
-        f'Velocity <= {limits.max_velocity_rad_s:.1f} rad/s, '
-        f'Torque <= {limits.max_torque_nm:.1f} Nm, '
-        f'Delta Jerk <= {limits.max_delta_torque_step_nm:.1f} Nm, '
-        f'Watchdog Window = [{limits.wd_min_interval_ns / 1e6:.1f}ms, {limits.wd_max_interval_ns / 1e6:.1f}ms].'
+        f"Certified Envelope: Position <= {limits.max_position_rad:.2f} rad, "
+        f"Velocity <= {limits.max_velocity_rad_s:.1f} rad/s, "
+        f"Torque <= {limits.max_torque_nm:.1f} Nm, "
+        f"Delta Jerk <= {limits.max_delta_torque_step_nm:.1f} Nm, "
+        f"Watchdog Window = [{limits.wd_min_interval_ns / 1e6:.1f}ms, {limits.wd_max_interval_ns / 1e6:.1f}ms]."
     )
 
 
@@ -61,8 +65,8 @@ def inject_fault_test_pattern(fault_type: str, step: int) -> str:
         Description of synthesized adversarial vector.
     """
     return (
-        f'Step {step}: Synthesized adversarial out-of-envelope perturbation: {fault_type} '
-        'targeting safety gate deterministic clamping.'
+        f"Step {step}: Synthesized adversarial out-of-envelope perturbation: {fault_type} "
+        "targeting safety gate deterministic clamping."
     )
 
 
@@ -113,7 +117,7 @@ class TrajectoryPlannerAgent:
 
     def __init__(
         self,
-        model_name: str = 'mock-trajectory-planner-v1',
+        model_name: str = "mock-trajectory-planner-v1",
         step_duration_ns: int = 1_000_000,
         start_ns: int = 1_000_000,
     ) -> None:
@@ -135,7 +139,7 @@ class TrajectoryPlannerAgent:
         # Configure Google Antigravity Agent using LocalOpenAIAgentConfig with custom tools
         self._config = LocalOpenAIAgentConfig(
             model=model_name,
-            base_url='http://127.0.0.1:0/v1',  # Local on-device dummy endpoint (no remote calls)
+            base_url="http://127.0.0.1:0/v1",  # Local on-device dummy endpoint (no remote calls)
             capabilities=CapabilitiesConfig(
                 agent_behavior=AgentBehavior.AUTONOMOUS,
                 enable_subagents=False,
@@ -194,16 +198,16 @@ class TrajectoryPlannerAgent:
             Dictionary containing model configuration and physical limits.
         """
         return {
-            'model': self._model_name,
-            'offline_only': True,
-            'external_api_keys_required': False,
-            'dof': 6,
-            'limits': {
-                'max_position_rad': self._limits.max_position_rad,
-                'max_velocity_rad_s': self._limits.max_velocity_rad_s,
-                'max_torque_nm': self._limits.max_torque_nm,
-                'max_delta_torque_step_nm': self._limits.max_delta_torque_step_nm,
-                'wd_window_ms': [
+            "model": self._model_name,
+            "offline_only": True,
+            "external_api_keys_required": False,
+            "dof": 6,
+            "limits": {
+                "max_position_rad": self._limits.max_position_rad,
+                "max_velocity_rad_s": self._limits.max_velocity_rad_s,
+                "max_torque_nm": self._limits.max_torque_nm,
+                "max_delta_torque_step_nm": self._limits.max_delta_torque_step_nm,
+                "wd_window_ms": [
                     self._limits.wd_min_interval_ns / 1e6,
                     self._limits.wd_max_interval_ns / 1e6,
                 ],
