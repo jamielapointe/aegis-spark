@@ -78,7 +78,6 @@ env.bak/
 venv.bak/
 .env
 .env.*
-.envrc
 .python-version
 
 # Legacy / alternative lockfiles (Pixi uses pixi.lock)
