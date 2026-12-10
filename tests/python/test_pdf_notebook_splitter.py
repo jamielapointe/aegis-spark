@@ -5,13 +5,17 @@ import itertools
 import json
 from typing import TYPE_CHECKING, cast
 
+import pypdf
 import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
+    ArrayObject,
     DecodedStreamObject,
     Destination,
     DictionaryObject,
+    Fit,
     NameObject,
+    TextStringObject,
 )
 
 from scripts.tools.pdf_notebook_splitter import (
@@ -505,3 +509,183 @@ def test_cli_entrypoints_and_outputs(
     assert manifest["total_output_pages"] == 13
     assert manifest["fits_free_tier_50_sources"] is True
     assert "Gemini Notebook Split Index" in readme_path.read_text("utf-8")
+
+
+@pytest.mark.regression
+def test_large_named_destinations_override_limit(tmp_path: Path) -> None:
+    """Verify _large_pdf_configuration prevents pypdf 7.3+ LimitReachedError."""
+    writer = PdfWriter()
+    for p in range(4):
+        _append_text_page(writer, _make_words(f"p{p}", 20))
+    _ = writer.add_outline_item(title="A1 Overview", page_number=0, parent=None)
+
+    # Inject 5 named destinations into the catalog /Dests dictionary.
+    dests = DictionaryObject()
+    target_ref = writer.pages[0].indirect_reference
+    assert target_ref is not None
+    for idx in range(5):
+        dests[NameObject(f"/dest_{idx}")] = ArrayObject([
+            target_ref,
+            NameObject("/Fit"),
+        ])
+    writer._root_object[NameObject("/Dests")] = writer._add_object(dests)
+    _ = Fit.fit()
+    _ = TextStringObject("ok")
+
+    pdf_path = tmp_path / "many_dests.pdf"
+    with pdf_path.open("wb") as handle:
+        _ = writer.write(handle)
+
+    # Simulate an outer low cap (2 < 5) that would trigger LimitReachedError
+    # unless collect_bookmarks / split_pdf_for_notebook apply _large_pdf_configuration.
+    with pypdf.apply_configuration(named_destinations_maximum_entries=2):
+        reader = PdfReader(str(pdf_path))
+        entries = collect_bookmarks(reader)
+        assert len(entries) == 1
+        parts = split_pdf_for_notebook(
+            pdf_path=pdf_path,
+            out_dir=tmp_path / "dest_parts",
+            name_prefix="DDI_TEST",
+        )
+        assert len(parts) == 1
+        assert parts[0].output_name == "DDI_TEST_part01_of_01_A1.pdf"
+
+
+def _build_arm_like_manual(out_path: Path) -> Path:
+    """Build a 28-page Arm-style PDF with Part dividers and instruction mnemonics.
+
+    Args:
+        out_path: Destination path for the synthetic manual.
+
+    Returns:
+        Written ``out_path`` containing 28 pages and nested bookmarks.
+    """
+    writer = PdfWriter()
+    for p in range(2):
+        _append_text_page(writer, _make_words(f"pref{p}", 30))
+    _ = writer.add_outline_item(title="Preface", page_number=0, parent=None)
+
+    for letter, ch_title in (
+        ("A", "A1 System Memory Model"),
+        ("B", "B1 Virtual Memory Translation"),
+    ):
+        div_pg = len(writer.pages)
+        _append_text_page(writer, [letter, "Part", "Divider"])
+        _ = writer.add_outline_item(
+            title=f"{letter} Arm Architecture Part",
+            page_number=div_pg,
+            parent=None,
+        )
+        ch_pg = len(writer.pages)
+        for p in range(4):
+            _append_text_page(writer, _make_words(f"{letter}{p}", 35))
+        _ = writer.add_outline_item(title=ch_title, page_number=ch_pg, parent=None)
+
+    c6_pg = len(writer.pages)
+    mnemonics = (
+        "ABS",
+        "ADD",
+        "AND",
+        "BRK",
+        "CBNZ",
+        "EOR",
+        "LDR",
+        "MOV",
+        "NOP",
+        "RET",
+        "SUB",
+        "YIELD",
+    )
+    for mnem in mnemonics:
+        _append_text_page(writer, _make_words(f"c6_{mnem}", 40))
+    c6_ref = writer.add_outline_item(
+        title="C6 A64 Base Instruction Descriptions",
+        page_number=c6_pg,
+        parent=None,
+    )
+    c62_ref = writer.add_outline_item(
+        title="C6.2 Alphabetical list of A64 base instructions",
+        page_number=c6_pg,
+        parent=c6_ref,
+    )
+    for idx, mnem in enumerate(mnemonics):
+        _ = writer.add_outline_item(
+            title=f"C6.2.{idx + 1} {mnem}, Instruction variant",
+            page_number=c6_pg + idx,
+            parent=c62_ref,
+        )
+
+    k1_pg = len(writer.pages)
+    for p in range(2):
+        _append_text_page(writer, _make_words(f"k1p{p}", 30))
+    _ = writer.add_outline_item(
+        title="K1 Barrier Litmus Tests",
+        page_number=k1_pg,
+        parent=None,
+    )
+    gl_pg = len(writer.pages)
+    for p in range(2):
+        _append_text_page(writer, _make_words(f"gl{p}", 25))
+    _ = writer.add_outline_item(title="Glossary", page_number=gl_pg, parent=None)
+
+    with out_path.open("wb") as handle:
+        _ = writer.write(handle)
+    return out_path
+
+
+@pytest.mark.integration
+def test_sampled_grid_part_dividers_and_section_slugs(tmp_path: Path) -> None:
+    """Verify >20-page grid sampling, Part divider coalescing, and mnemonic slugs."""
+    pdf_path = _build_arm_like_manual(tmp_path / "arm_like.pdf")
+
+    out_dir = tmp_path / "sliced"
+    rc = main([
+        "--pdf",
+        str(pdf_path),
+        "--split-for-notebook",
+        "--out-dir",
+        str(out_dir),
+        "--word-count-mode",
+        "sampled",
+        "--max-pages",
+        "8",
+        "--name-prefix",
+        "DDI0487M_d",
+    ])
+    assert rc == 0
+
+    manifest = cast(
+        "dict[str, object]",
+        json.loads((out_dir / "manifest.json").read_text("utf-8")),
+    )
+    assert manifest["total_output_pages"] == 28
+    raw_parts = cast("list[dict[str, object]]", manifest["parts"])
+    names = [cast("str", p["output_name"]) for p in raw_parts]
+    assert all(name.startswith("DDI0487M_d_part") for name in names)
+    assert any("C6_2" in name and "_to_" in name for name in names)
+    assert any("Glossary" in name for name in names)
+    assert all(
+        "$" not in name and "~" not in name and " " not in name for name in names
+    )
+
+    # Also verify --no-section-slugs opt-out flag.
+    plain_dir = tmp_path / "plain"
+    assert (
+        main([
+            "--pdf",
+            str(pdf_path),
+            "--split-for-notebook",
+            "--out-dir",
+            str(plain_dir),
+            "--max-pages",
+            "15",
+            "--name-prefix",
+            "DDI",
+            "--no-section-slugs",
+        ])
+        == 0
+    )
+    plain_pdfs = sorted(p.name for p in plain_dir.glob("*.pdf"))
+    assert plain_pdfs[0].startswith("DDI_part01_of_")
+    assert plain_pdfs[0].endswith(".pdf")
+    assert len(plain_pdfs[0]) == len("DDI_part01_of_03.pdf")
