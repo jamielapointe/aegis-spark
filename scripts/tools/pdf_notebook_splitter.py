@@ -39,8 +39,10 @@ if TYPE_CHECKING:
     from pypdf.types import OutlineType
 
 
-TOOL_VERSION = "1.1.0"
+TOOL_VERSION = "1.2.0"
 MAX_PRESERVED_RELATIVE_DEPTH = 2
+LARGE_PDF_MAX_ENTRIES = 5_000_000
+MAX_SECTION_SLUG_LENGTH = 64
 
 # Verified December 2026 Gemini Notebook (NotebookLM) per-source hard ceilings.
 GEMINI_NOTEBOOK_HARD_MAX_WORDS = 500_000
@@ -53,8 +55,74 @@ DEFAULT_SAFE_MAX_BYTES = 40 * 1024 * 1024
 DEFAULT_SAFE_MAX_PAGES = 600
 TOKENS_PER_WORD_ESTIMATE = 1.4
 SAMPLE_PAGE_TARGET = 20
+MAX_DOCUMENT_SAMPLE_PAGES = 400
+MIN_PAGES_PER_GRID_SAMPLE = 40
 SAMPLE_SAFETY_MULTIPLIER = 1.25
 BYTES_PER_MIB = 1024 * 1024
+PART_DIVIDER_MAX_PAGES = 2
+PART_DIVIDER_MAX_WORDS = 250
+
+_SECTION_CODE_RE = re.compile(r"^([A-Z]?\d+(?:\.\d+)*)\b\s*(.*)$")
+_PART_DIVIDER_RE = re.compile(r"^(?:[A-Z]|Part\s+[A-Z0-9IVX]+)\s+\S")
+_MAJOR_LETTER_RE = re.compile(r"^([A-Z])(?:\d+\b|\s+[A-Z])")
+_MNEMONIC_HEAD_RE = re.compile(r"^[A-Z0-9_]{2,}(?:\|[A-Z0-9_]+)*$")
+_SLUG_STOPWORDS: frozenset[str] = frozenset({
+    "a",
+    "about",
+    "additional",
+    "alphabetical",
+    "an",
+    "and",
+    "architecture",
+    "arm",
+    "armv8",
+    "armv9",
+    "by",
+    "common",
+    "complete",
+    "defined",
+    "description",
+    "descriptions",
+    "extension",
+    "extensions",
+    "for",
+    "from",
+    "general",
+    "implementation",
+    "implementations",
+    "in",
+    "information",
+    "introduction",
+    "level",
+    "list",
+    "manual",
+    "mechanism",
+    "mechanisms",
+    "of",
+    "on",
+    "operation",
+    "or",
+    "overview",
+    "profile",
+    "recommended",
+    "recommendations",
+    "reference",
+    "requirements",
+    "set",
+    "sets",
+    "specification",
+    "state",
+    "states",
+    "summary",
+    "support",
+    "supported",
+    "the",
+    "to",
+    "use",
+    "using",
+    "view",
+    "with",
+})
 
 type OutlineSequence = Sequence[Destination | OutlineSequence]
 type WordCountMode = Literal["exact", "sampled"]
@@ -206,6 +274,28 @@ class _RawWrittenPart:
 
 
 @contextmanager
+def _large_pdf_configuration() -> Generator[None]:
+    """Raise pypdf structural DoS caps for large multi-thousand-page manuals.
+
+    Arm Architecture Reference Manuals (such as ``DDI0487M_d``, 17,150 pages
+    and 362,864 named destinations) exceed ``pypdf`` 7.3+ default 100,000-entry
+    limits on named destinations, outlines, arrays, and dictionaries.
+
+    Yields:
+        Control inside the elevated ``pypdf`` structural limit context.
+    """
+    with pypdf.apply_configuration(
+        named_destinations_maximum_entries=LARGE_PDF_MAX_ENTRIES,
+        outline_maximum_entries=LARGE_PDF_MAX_ENTRIES,
+        array_maximum_element_count=LARGE_PDF_MAX_ENTRIES,
+        dictionary_maximum_element_count=LARGE_PDF_MAX_ENTRIES,
+        page_tree_maximum_entries=LARGE_PDF_MAX_ENTRIES,
+        annotations_maximum_per_page=LARGE_PDF_MAX_ENTRIES,
+    ):
+        yield
+
+
+@contextmanager
 def _quiet_pypdf_logger() -> Generator[None]:
     """Silence non-fatal pypdf font warnings during bulk text extraction.
 
@@ -344,16 +434,17 @@ def collect_bookmarks(reader: PdfReader) -> list[BookmarkEntry]:
     Returns:
         Ordered list of ``BookmarkEntry`` records covering the full outline tree.
     """
-    total_pages = len(reader.pages)
-    page_id_to_index = _build_page_id_map(reader)
-    raw_entries: list[tuple[int, str, int, int | None]] = []
-    outline: OutlineType = reader.outline
-    ctx = _OutlineWalkContext(
-        reader=reader,
-        page_id_to_index=page_id_to_index,
-        raw_entries=raw_entries,
-    )
-    _walk_outline_nodes(ctx, outline)
+    with _large_pdf_configuration():
+        total_pages = len(reader.pages)
+        page_id_to_index = _build_page_id_map(reader)
+        raw_entries: list[tuple[int, str, int, int | None]] = []
+        outline: OutlineType = reader.outline
+        ctx = _OutlineWalkContext(
+            reader=reader,
+            page_id_to_index=page_id_to_index,
+            raw_entries=raw_entries,
+        )
+        _walk_outline_nodes(ctx, outline)
 
     entries: list[BookmarkEntry] = []
     for idx, (depth, title, start_page, parent_idx) in enumerate(raw_entries):
@@ -548,12 +639,52 @@ def _compute_sha256(path: Path) -> str:
 
 
 class _PageWordCounter:
-    """Cached page-level word counter supporting exact and sampled estimation."""
+    """Cached page-level word counter supporting exact and O(1) grid-sampled modes."""
 
     def __init__(self, reader: PdfReader, mode: WordCountMode) -> None:
         self._reader = reader
         self._mode: WordCountMode = mode
         self._cache: dict[int, int] = {}
+        self._total_pages = len(reader.pages)
+        self._sampled_prefix: tuple[int, ...] | None = (
+            self._build_sampled_prefix()
+            if mode == "sampled" and self._total_pages > SAMPLE_PAGE_TARGET
+            else None
+        )
+
+    def _build_sampled_prefix(self) -> tuple[int, ...]:
+        """Precompute a conservative piecewise-sampled cumulative word table.
+
+        Samples up to ``MAX_DOCUMENT_SAMPLE_PAGES`` evenly spaced pages across
+        large manuals so nested instruction/register subdivisions query span word
+        estimates in O(1) time without falling back to full-document extraction.
+
+        Returns:
+            Cumulative integer word prefix array of length ``total_pages + 1``.
+        """
+        scaled = max(
+            SAMPLE_PAGE_TARGET,
+            min(
+                MAX_DOCUMENT_SAMPLE_PAGES,
+                self._total_pages // MIN_PAGES_PER_GRID_SAMPLE,
+            ),
+        )
+        target = min(self._total_pages, scaled)
+        sample_indices = sorted({
+            (i * (self._total_pages - 1)) // max(1, target - 1) for i in range(target)
+        })
+        sample_words = [self.page_words(idx) for idx in sample_indices]
+
+        prefix = [0] * (self._total_pages + 1)
+        pos = 0
+        for page_idx in range(self._total_pages):
+            while pos + 1 < len(sample_indices) and abs(
+                sample_indices[pos + 1] - page_idx
+            ) <= abs(sample_indices[pos] - page_idx):
+                pos += 1
+            est_words = math.ceil(sample_words[pos] * SAMPLE_SAFETY_MULTIPLIER)
+            prefix[page_idx + 1] = prefix[page_idx] + est_words
+        return tuple(prefix)
 
     def page_words(self, page_idx: int) -> int:
         """Return extracted word count for a single 0-based page index.
@@ -581,22 +712,18 @@ class _PageWordCounter:
             end_page_exclusive: Zero-based exclusive end page.
 
         Returns:
-            Exact word count, or conservative sampled estimate.
+            Exact word count, or O(1) conservative grid-sampled estimate.
         """
-        page_count = end_page_exclusive - start_page
-        if page_count <= 0:
+        if end_page_exclusive <= start_page:
             return 0
-        if self._mode == "exact" or page_count <= SAMPLE_PAGE_TARGET:
-            return sum(
-                self.page_words(idx) for idx in range(start_page, end_page_exclusive)
+        if self._sampled_prefix is not None:
+            return (
+                self._sampled_prefix[end_page_exclusive]
+                - self._sampled_prefix[start_page]
             )
-        sample_indices = {
-            start_page + (i * (page_count - 1)) // (SAMPLE_PAGE_TARGET - 1)
-            for i in range(SAMPLE_PAGE_TARGET)
-        }
-        sampled_words = sum(self.page_words(idx) for idx in sorted(sample_indices))
-        mean_words_per_page = sampled_words / len(sample_indices)
-        return math.ceil(mean_words_per_page * page_count * SAMPLE_SAFETY_MULTIPLIER)
+        return sum(
+            self.page_words(idx) for idx in range(start_page, end_page_exclusive)
+        )
 
     def span_has_text(self, start_page: int, end_page_exclusive: int) -> bool:
         """Return whether at least one page in the span has extractable text.
@@ -608,6 +735,10 @@ class _PageWordCounter:
         Returns:
             ``True`` when any page in ``[start_page, end_page_exclusive)`` has words.
         """
+        if any(
+            self._cache.get(idx, 0) > 0 for idx in range(start_page, end_page_exclusive)
+        ):
+            return True
         return any(
             self.page_words(idx) > 0 for idx in range(start_page, end_page_exclusive)
         )
@@ -843,7 +974,139 @@ def _subdivide_span(
     return results
 
 
-def _pack_atomic_spans(
+def _span_fits_budget(
+    *,
+    start_page: int,
+    end_page_exclusive: int,
+    word_count: int,
+    budget: NotebookBudget,
+    source_bytes: int,
+    total_pages: int,
+) -> bool:
+    """Return whether ``[start_page, end_page_exclusive)`` fits word, page, and byte caps."""
+    pages = end_page_exclusive - start_page
+    est_bytes = (
+        int(source_bytes * (pages / total_pages))
+        if source_bytes > 0 and total_pages > 0
+        else 0
+    )
+    fits_words = word_count <= budget.max_words
+    fits_pages = budget.max_pages is None or pages <= budget.max_pages
+    fits_bytes = est_bytes <= budget.max_bytes
+    return fits_words and fits_pages and fits_bytes
+
+
+def _is_part_divider_span(span: _AtomicSpan) -> bool:
+    """Return whether ``span`` is a 1-2 page major Part title sheet (e.g. ``Part A``)."""
+    pages = span.end_page_exclusive - span.start_page
+    norm_title = normalize_bookmark_title(span.title or "")
+    return (
+        1 <= pages <= PART_DIVIDER_MAX_PAGES
+        and span.word_count <= PART_DIVIDER_MAX_WORDS
+        and bool(_PART_DIVIDER_RE.match(norm_title))
+    )
+
+
+def _coalesce_part_dividers(
+    spans: Sequence[_AtomicSpan],
+    counter: _PageWordCounter,
+) -> list[_AtomicSpan]:
+    """Attach 1-2 page Part divider sheets to the chapter immediately following them.
+
+    Args:
+        spans: Ordered contiguous top-level atomic spans.
+        counter: Cached page word counter.
+
+    Returns:
+        Coalesced spans with Part divider sheets merged forward.
+    """
+    if len(spans) <= 1:
+        return list(spans)
+    merged: list[_AtomicSpan] = []
+    pending_start: int | None = None
+    for idx, span in enumerate(spans):
+        if idx + 1 < len(spans) and _is_part_divider_span(span):
+            if pending_start is None:
+                pending_start = span.start_page
+            continue
+        if pending_start is not None:
+            merged.append(
+                _AtomicSpan(
+                    start_page=pending_start,
+                    end_page_exclusive=span.end_page_exclusive,
+                    word_count=counter.span_words(
+                        pending_start, span.end_page_exclusive
+                    ),
+                    title=span.title,
+                )
+            )
+            pending_start = None
+        else:
+            merged.append(span)
+    if pending_start is not None:
+        tail = spans[-1]
+        merged.append(
+            _AtomicSpan(
+                start_page=pending_start,
+                end_page_exclusive=tail.end_page_exclusive,
+                word_count=counter.span_words(pending_start, tail.end_page_exclusive),
+                title=tail.title,
+            )
+        )
+    return merged
+
+
+def _major_part_letter(title: str | None) -> str | None:
+    """Extract leading Arm-style major Part letter (``A``..``K``) from a chapter title.
+
+    Args:
+        title: Optional bookmark title string.
+
+    Returns:
+        Single uppercase major Part letter, or ``None`` if absent.
+    """
+    if not title:
+        return None
+    match = _MAJOR_LETTER_RE.match(normalize_bookmark_title(title))
+    return match.group(1) if match is not None else None
+
+
+def _should_balance_split_here(
+    *,
+    group_start: int,
+    group_end: int,
+    cand_end: int,
+    ch_end: int,
+    rem_parts: int,
+    budget: NotebookBudget,
+    counter: _PageWordCounter,
+    source_bytes: int,
+) -> bool:
+    """Decide whether flushing at ``group_end`` yields a more balanced chapter split.
+
+    Returns:
+        ``True`` if closing the current group improves page balance feasibly.
+    """
+    if rem_parts <= 1:
+        return False
+    ideal_pages = (ch_end - group_start) / rem_parts
+    if abs((cand_end - group_start) - ideal_pages) <= abs(
+        (group_end - group_start) - ideal_pages
+    ):
+        return False
+    rem_slots = rem_parts - 1
+    rem_pages = ch_end - group_end
+    rem_words = counter.span_words(group_end, ch_end)
+    fits_rem_pages = (
+        budget.max_pages is None or rem_pages <= budget.max_pages * rem_slots
+    )
+    fits_rem_bytes = source_bytes <= 0 or rem_pages <= ch_end
+    return (
+        rem_words <= budget.max_words * rem_slots and fits_rem_pages and fits_rem_bytes
+    )
+
+
+def _pack_atomic_spans_balanced(
     *,
     spans: Sequence[_AtomicSpan],
     budget: NotebookBudget,
@@ -851,20 +1114,35 @@ def _pack_atomic_spans(
     source_bytes: int,
     total_pages: int,
 ) -> list[tuple[int, int, int]]:
-    """Greedily pack consecutive within-budget spans into candidate parts.
+    """Pack subdivided spans of one oversized chapter into balanced within-budget parts.
 
     Args:
-        spans: Contiguous atomic spans within word and page budgets.
+        spans: Subdivided child spans belonging to one oversized chapter.
         budget: Active ``NotebookBudget`` configuration.
         counter: Cached page word counter.
         source_bytes: Byte size of the source PDF for density estimation.
         total_pages: Total number of pages in the source PDF.
 
     Returns:
-        List of ``(start_page, end_page_exclusive, word_count)`` candidate groups.
+        Balanced ``(start_page, end_page_exclusive, word_count)`` chapter groups.
     """
     if not spans:
         return []
+
+    ch_start = spans[0].start_page
+    ch_end = spans[-1].end_page_exclusive
+    ch_pages = ch_end - ch_start
+    ch_est_bytes = (
+        int(source_bytes * (ch_pages / total_pages))
+        if source_bytes > 0 and total_pages > 0
+        else 0
+    )
+    target_parts = max(
+        1,
+        math.ceil(counter.span_words(ch_start, ch_end) / budget.max_words),
+        math.ceil(ch_pages / budget.max_pages) if budget.max_pages is not None else 1,
+        math.ceil(ch_est_bytes / budget.max_bytes),
+    )
 
     groups: list[tuple[int, int, int]] = []
     group_start = spans[0].start_page
@@ -873,21 +1151,26 @@ def _pack_atomic_spans(
 
     for span in spans[1:]:
         cand_end = span.end_page_exclusive
-        cand_pages = cand_end - group_start
-        cand_words = (
-            group_words + span.word_count
-            if budget.word_count_mode == "exact"
-            else counter.span_words(group_start, cand_end)
+        cand_words = counter.span_words(group_start, cand_end)
+        fits = _span_fits_budget(
+            start_page=group_start,
+            end_page_exclusive=cand_end,
+            word_count=cand_words,
+            budget=budget,
+            source_bytes=source_bytes,
+            total_pages=total_pages,
         )
-        est_bytes = (
-            int(source_bytes * (cand_pages / total_pages))
-            if source_bytes > 0 and total_pages > 0
-            else 0
+        balance_split = fits and _should_balance_split_here(
+            group_start=group_start,
+            group_end=group_end,
+            cand_end=cand_end,
+            ch_end=ch_end,
+            rem_parts=max(1, target_parts - len(groups)),
+            budget=budget,
+            counter=counter,
+            source_bytes=source_bytes,
         )
-        fits_words = cand_words <= budget.max_words
-        fits_pages = budget.max_pages is None or cand_pages <= budget.max_pages
-        fits_bytes = est_bytes <= budget.max_bytes
-        if fits_words and fits_pages and fits_bytes:
+        if fits and not balance_split:
             group_end = cand_end
             group_words = cand_words
         else:
@@ -897,6 +1180,113 @@ def _pack_atomic_spans(
             group_words = span.word_count
 
     groups.append((group_start, group_end, group_words))
+    return groups
+
+
+def _pack_top_level_spans(
+    *,
+    top_spans: Sequence[_AtomicSpan],
+    entries: Sequence[BookmarkEntry],
+    budget: NotebookBudget,
+    counter: _PageWordCounter,
+    source_bytes: int,
+    total_pages: int,
+) -> list[tuple[int, int, int]]:
+    """Pack top-level chapters cleanly while isolating subdivided multi-part chapters.
+
+    Args:
+        top_spans: Contiguous top-level bookmark spans covering ``[0, total_pages)``.
+        entries: Complete document bookmark entries.
+        budget: Active ``NotebookBudget`` configuration.
+        counter: Cached page word counter.
+        source_bytes: Byte size of the source PDF for density estimation.
+        total_pages: Total number of pages in the source PDF.
+
+    Returns:
+        Ordered ``(start_page, end_page_exclusive, word_count)`` candidate groups.
+    """
+    coalesced = _coalesce_part_dividers(top_spans, counter)
+    if not coalesced:
+        return []
+
+    groups: list[tuple[int, int, int]] = []
+    acc_start: int | None = None
+    acc_end = 0
+    acc_words = 0
+    acc_letter: str | None = None
+    major_part_split_floor = (
+        budget.max_pages // 2 if budget.max_pages is not None else 250
+    )
+
+    for span in coalesced:
+        span_fits = _span_fits_budget(
+            start_page=span.start_page,
+            end_page_exclusive=span.end_page_exclusive,
+            word_count=span.word_count,
+            budget=budget,
+            source_bytes=source_bytes,
+            total_pages=total_pages,
+        )
+        if not span_fits:
+            if acc_start is not None:
+                groups.append((acc_start, acc_end, acc_words))
+                acc_start = None
+                acc_letter = None
+            sub_spans = _subdivide_span(
+                span=span,
+                entries=entries,
+                budget=budget,
+                counter=counter,
+                min_child_depth=1,
+            )
+            groups.extend(
+                _pack_atomic_spans_balanced(
+                    spans=sub_spans,
+                    budget=budget,
+                    counter=counter,
+                    source_bytes=source_bytes,
+                    total_pages=total_pages,
+                )
+            )
+            continue
+
+        span_letter = _major_part_letter(span.title)
+        if acc_start is None:
+            acc_start = span.start_page
+            acc_end = span.end_page_exclusive
+            acc_words = span.word_count
+            acc_letter = span_letter
+            continue
+
+        crossed_major_part = (
+            acc_letter is not None
+            and span_letter is not None
+            and span_letter != acc_letter
+            and (acc_end - acc_start) >= major_part_split_floor
+        )
+        cand_words = counter.span_words(acc_start, span.end_page_exclusive)
+        cand_fits = _span_fits_budget(
+            start_page=acc_start,
+            end_page_exclusive=span.end_page_exclusive,
+            word_count=cand_words,
+            budget=budget,
+            source_bytes=source_bytes,
+            total_pages=total_pages,
+        )
+        if cand_fits and not crossed_major_part:
+            acc_end = span.end_page_exclusive
+            acc_words = cand_words
+            if span_letter is not None:
+                acc_letter = span_letter
+        else:
+            groups.append((acc_start, acc_end, acc_words))
+            acc_start = span.start_page
+            acc_end = span.end_page_exclusive
+            acc_words = span.word_count
+            acc_letter = span_letter
+
+    if acc_start is not None:
+        groups.append((acc_start, acc_end, acc_words))
     return groups
 
 
@@ -1065,29 +1455,280 @@ def _emit_part_with_bisection(
     ]
 
 
+def _sanitize_slug(raw: str, *, max_len: int = MAX_SECTION_SLUG_LENGTH) -> str:
+    """Convert raw section text into a bounded ASCII ``[A-Za-z0-9_-]`` filename slug.
+
+    Args:
+        raw: Raw bookmark or prefix string to sanitize.
+        max_len: Maximum character length of the returned slug.
+
+    Returns:
+        Sanitized ASCII slug suitable for cross-platform filenames.
+    """
+    cleaned = re.sub(r"[^A-Za-z0-9-]+", "_", raw)
+    cleaned = re.sub(r"_*-_*", "-", cleaned)
+    cleaned = re.sub(r"_+", "_", cleaned).strip("_-")
+    if len(cleaned) <= max_len:
+        return cleaned
+    clipped = cleaned[:max_len].rstrip("_-")
+    last_sep = clipped.rfind("_")
+    return clipped[:last_sep].rstrip("_-") if last_sep >= max_len // 2 else clipped
+
+
+def _split_code_and_title(title: str) -> tuple[str | None, str]:
+    """Split a normalized bookmark title into an optional section code and body.
+
+    Args:
+        title: Raw or normalized bookmark title string.
+
+    Returns:
+        Tuple of ``(underscore_code_or_none, remaining_title_body)``.
+    """
+    norm = normalize_bookmark_title(title)
+    match = _SECTION_CODE_RE.match(norm)
+    if match is None:
+        return None, norm
+    return match.group(1).replace(".", "_"), match.group(2).strip()
+
+
+def _extract_topic_keywords(
+    titles: Sequence[str],
+    *,
+    max_words: int = 5,
+) -> list[str]:
+    """Extract deduplicated domain keywords from one or more bookmark titles.
+
+    Args:
+        titles: Sequence of bookmark titles to summarize.
+        max_words: Maximum number of non-stopword tokens to retain.
+
+    Returns:
+        Ordered list of informative keyword tokens.
+    """
+    seen: set[str] = set()
+    keywords: list[str] = []
+    for title in titles:
+        _, body = _split_code_and_title(title)
+        for token in re.findall(r"[A-Za-z0-9]+", body):
+            folded = token.casefold()
+            if len(token) < 2 or folded in _SLUG_STOPWORDS or folded in seen:
+                continue
+            seen.add(folded)
+            keywords.append(token)
+            if len(keywords) >= max_words:
+                return keywords
+    return keywords
+
+
+def _extract_leaf_symbol(entry: BookmarkEntry) -> str | None:
+    """Extract an instruction mnemonic, register name, or pseudocode identifier.
+
+    Args:
+        entry: Leaf or depth-2 ``BookmarkEntry`` record.
+
+    Returns:
+        Sanitized mnemonic/register identifier, or section code fallback.
+    """
+    code, body = _split_code_and_title(entry.normalized_title)
+    head = body.split(",", 1)[0].split("(", 1)[0].strip()
+    first_token = head.split()[0] if head else ""
+    first_alt = first_token.split("|", 1)[0].split("<", 1)[0].strip("._-")
+    if "/" in first_alt:
+        path_sym = _sanitize_slug(first_alt.replace("/", "_"), max_len=24)
+        return path_sym or None
+    if _MNEMONIC_HEAD_RE.match(first_alt):
+        return _sanitize_slug(first_alt, max_len=20) or None
+    return code
+
+
+def _is_part_divider_entry(entry: BookmarkEntry) -> bool:
+    """Return whether a depth-0 bookmark is a 1-2 page major Part title sheet."""
+    pages = entry.end_page_exclusive - entry.start_page
+    return 1 <= pages <= PART_DIVIDER_MAX_PAGES and bool(
+        _PART_DIVIDER_RE.match(entry.normalized_title)
+    )
+
+
+def _slug_for_single_chapter(
+    d0: BookmarkEntry,
+    entries: Sequence[BookmarkEntry],
+    start_page: int,
+    end_page_exclusive: int,
+) -> str:
+    """Build a section slug when a chunk lies inside a single top-level chapter.
+
+    Args:
+        d0: Enclosing depth-0 chapter bookmark entry.
+        entries: Complete document bookmark entries.
+        start_page: Zero-based inclusive start page of the chunk.
+        end_page_exclusive: Zero-based exclusive end page of the chunk.
+
+    Returns:
+        Sanitized section slug describing the enclosed chapter or symbol range.
+    """
+    d0_code, _ = _split_code_and_title(d0.normalized_title)
+    d0_words = _extract_topic_keywords([d0.normalized_title], max_words=3)
+    covers_full_d0 = (
+        start_page <= d0.start_page and end_page_exclusive >= d0.end_page_exclusive
+    )
+    if covers_full_d0:
+        parts = [*([d0_code] if d0_code else []), *d0_words]
+        return _sanitize_slug("_".join(parts))
+
+    d1_overlaps = [
+        e
+        for e in entries
+        if e.depth == 1
+        and e.start_page >= d0.start_page
+        and e.start_page < end_page_exclusive
+        and e.end_page_exclusive > start_page
+    ]
+    d2_in_span = [
+        e
+        for e in entries
+        if e.depth == 2 and start_page <= e.start_page < end_page_exclusive
+    ]
+
+    d1_codes = [
+        c
+        for c in (_split_code_and_title(e.normalized_title)[0] for e in d1_overlaps)
+        if c
+    ]
+    if len(d1_codes) >= 2 and d1_codes[0] != d1_codes[-1]:
+        header = f"{d1_codes[0]}-{d1_codes[-1]}"
+        topics = _extract_topic_keywords(
+            [e.normalized_title for e in d1_overlaps], max_words=4
+        )
+        return _sanitize_slug("_".join([header, *(topics or d0_words)]))
+
+    header = d1_codes[0] if len(d1_codes) == 1 else (d0_code or "")
+    if d2_in_span:
+        first_sym = _extract_leaf_symbol(d2_in_span[0])
+        last_sym = _extract_leaf_symbol(d2_in_span[-1])
+        if first_sym and last_sym:
+            range_tag = (
+                first_sym if first_sym == last_sym else f"{first_sym}_to_{last_sym}"
+            )
+            tokens = [*([header] if header else []), *d0_words[:2], range_tag]
+            return _sanitize_slug("_".join(tokens))
+
+    fallback_words = d0_words or _extract_topic_keywords(
+        [e.normalized_title for e in d1_overlaps], max_words=3
+    )
+    tokens = [
+        *([header] if header else []),
+        *fallback_words,
+        f"pp{start_page + 1}-{end_page_exclusive}",
+    ]
+    return _sanitize_slug("_".join(tokens))
+
+
+def _build_part_section_slug(
+    entries: Sequence[BookmarkEntry],
+    start_page: int,
+    end_page_exclusive: int,
+) -> str:
+    """Derive a concise, filesystem-safe section slug for ``[start_page, end_page_exclusive)``.
+
+    Args:
+        entries: Complete document bookmark entries.
+        start_page: Zero-based inclusive start page of the chunk.
+        end_page_exclusive: Zero-based exclusive end page of the chunk.
+
+    Returns:
+        Non-empty ASCII section slug summarizing the chapters or items in the chunk.
+    """
+    raw_d0 = [
+        e
+        for e in entries
+        if e.depth == 0
+        and 0 <= e.start_page < end_page_exclusive
+        and e.end_page_exclusive > start_page
+    ]
+    non_dividers = [e for e in raw_d0 if not _is_part_divider_entry(e)]
+    overlapping_d0 = non_dividers or raw_d0
+    if not overlapping_d0:
+        return f"pp{start_page + 1}_to_{end_page_exclusive}"
+
+    if len(overlapping_d0) == 1:
+        slug = _slug_for_single_chapter(
+            overlapping_d0[0], entries, start_page, end_page_exclusive
+        )
+        return slug or f"pp{start_page + 1}_to_{end_page_exclusive}"
+
+    codes: list[str] = []
+    has_preface = False
+    has_glossary = False
+    chapter_entries: list[str] = []
+    for entry in overlapping_d0:
+        code, body = _split_code_and_title(entry.normalized_title)
+        folded = body.casefold()
+        if code is not None:
+            codes.append(code)
+            chapter_entries.append(entry.normalized_title)
+        elif "preface" in folded or "contents" in folded:
+            has_preface = True
+        elif "glossary" in folded:
+            has_glossary = True
+        elif start_page > 0:
+            chapter_entries.append(entry.normalized_title)
+
+    prefix_parts: list[str] = []
+    if has_preface:
+        prefix_parts.append("Preface")
+    if len(codes) >= 2:
+        prefix_parts.append(f"{codes[0]}-{codes[-1]}")
+    elif len(codes) == 1:
+        prefix_parts.append(codes[0])
+
+    topics = _extract_topic_keywords(
+        chapter_entries or [e.normalized_title for e in overlapping_d0],
+        max_words=4 if not has_glossary else 3,
+    )
+    if has_glossary:
+        topics.append("Glossary")
+    combined = _sanitize_slug("_".join([*prefix_parts, *topics]))
+    return combined or f"pp{start_page + 1}_to_{end_page_exclusive}"
+
+
 def _finalize_notebook_parts(
     *,
     raw_parts: Sequence[_RawWrittenPart],
+    entries: Sequence[BookmarkEntry],
     out_dir: Path,
     source_path: Path,
+    name_prefix: str | None = None,
+    include_section_slug: bool = True,
 ) -> list[ChunkPartResult]:
-    """Rename temporary parts to ``<stem>_partXX_of_YY.pdf`` and compute digests.
+    """Rename temporary parts to section-descriptive filenames and compute digests.
 
     Args:
         raw_parts: Unnumbered temporary parts emitted under budget.
+        entries: Complete source bookmark table used to derive section slugs.
         out_dir: Destination directory for final part files.
         source_path: Original source PDF path.
+        name_prefix: Optional filename stem prefix overriding ``source_path.stem``.
+        include_section_slug: Append bookmark-derived section slugs to filenames.
 
     Returns:
         Ordered list of finalized ``ChunkPartResult`` records.
     """
     total_parts = len(raw_parts)
     pad = max(2, len(str(total_parts)))
-    stem = source_path.stem
+    raw_prefix = (
+        name_prefix.strip() if name_prefix and name_prefix.strip() else source_path.stem
+    )
+    stem = _sanitize_slug(raw_prefix, max_len=80) or "part"
     results: list[ChunkPartResult] = []
 
     for idx, raw in enumerate(raw_parts, start=1):
-        out_name = f"{stem}_part{idx:0{pad}d}_of_{total_parts:0{pad}d}.pdf"
+        slug = (
+            _build_part_section_slug(entries, raw.start_page, raw.end_page_exclusive)
+            if include_section_slug
+            else ""
+        )
+        suffix = f"_{slug}" if slug else ""
+        out_name = f"{stem}_part{idx:0{pad}d}_of_{total_parts:0{pad}d}{suffix}.pdf"
         final_path = out_dir / out_name
         _ = raw.temp_path.replace(final_path)
         sha256 = _compute_sha256(final_path)
@@ -1124,19 +1765,23 @@ def split_pdf_for_notebook(
     out_dir: Path,
     budget: NotebookBudget | None = None,
     keep_annots: bool = False,
+    name_prefix: str | None = None,
+    include_section_slug: bool = True,
 ) -> list[ChunkPartResult]:
     """Split a large PDF into upload-ready parts under Gemini Notebook limits.
 
     Partitions the full page range ``[0, total_pages)`` along bookmark boundaries
-    whenever possible, falls back to balanced page splits for oversized leaf
-    sections, and automatically bisects any rendered chunk exceeding
-    ``budget.max_bytes``.
+    whenever possible, isolates and balances subdivided oversized chapters, falls
+    back to balanced page splits for oversized leaf sections, and automatically
+    bisects any rendered chunk exceeding ``budget.max_bytes``.
 
     Args:
         pdf_path: Path to the source PDF file.
         out_dir: Output directory where split PDF parts are written.
         budget: Optional ``NotebookBudget`` overriding safe defaults.
         keep_annots: Preserve source ``/Annots`` link dictionaries when writing.
+        name_prefix: Optional filename prefix overriding ``pdf_path.stem``.
+        include_section_slug: Append section-descriptive slugs to part filenames.
 
     Returns:
         Ordered list of ``ChunkPartResult`` records covering every source page.
@@ -1149,67 +1794,60 @@ def split_pdf_for_notebook(
         raise FileNotFoundError(f"Input PDF not found: {pdf_path}")
 
     active_budget = budget if budget is not None else NotebookBudget()
-    reader = PdfReader(str(pdf_path))
-    if reader.is_encrypted:
-        raise ValueError(
-            f"PDF is encrypted ({pdf_path.name}); Gemini Notebook rejects "
-            "password-protected PDFs."
+    with _large_pdf_configuration():
+        reader = PdfReader(str(pdf_path))
+        if reader.is_encrypted:
+            raise ValueError(
+                f"PDF is encrypted ({pdf_path.name}); Gemini Notebook rejects "
+                "password-protected PDFs."
+            )
+
+        total_pages = len(reader.pages)
+        if total_pages == 0:
+            raise ValueError(f"PDF has 0 pages: {pdf_path}")
+
+        out_dir.mkdir(parents=True, exist_ok=True)
+        entries = collect_bookmarks(reader)
+        counter = _PageWordCounter(reader, active_budget.word_count_mode)
+        top_spans = _build_contiguous_top_spans(entries, total_pages, counter)
+
+        source_bytes = pdf_path.stat().st_size
+        groups = _pack_top_level_spans(
+            top_spans=top_spans,
+            entries=entries,
+            budget=active_budget,
+            counter=counter,
+            source_bytes=source_bytes,
+            total_pages=total_pages,
         )
 
-    total_pages = len(reader.pages)
-    if total_pages == 0:
-        raise ValueError(f"PDF has 0 pages: {pdf_path}")
-
-    out_dir.mkdir(parents=True, exist_ok=True)
-    entries = collect_bookmarks(reader)
-    counter = _PageWordCounter(reader, active_budget.word_count_mode)
-    top_spans = _build_contiguous_top_spans(entries, total_pages, counter)
-
-    atomic_spans: list[_AtomicSpan] = []
-    for span in top_spans:
-        atomic_spans.extend(
-            _subdivide_span(
-                span=span,
-                entries=entries,
-                budget=active_budget,
-                counter=counter,
-                min_child_depth=1,
-            )
-        )
-
-    source_bytes = pdf_path.stat().st_size
-    groups = _pack_atomic_spans(
-        spans=atomic_spans,
-        budget=active_budget,
-        counter=counter,
-        source_bytes=source_bytes,
-        total_pages=total_pages,
-    )
-
-    emit_ctx = _EmitContext(
-        reader=reader,
-        entries=entries,
-        budget=active_budget,
-        counter=counter,
-        out_dir=out_dir,
-        source_stem=pdf_path.stem,
-        keep_annots=keep_annots,
-    )
-    raw_parts: list[_RawWrittenPart] = []
-    try:
-        for start_p, end_p, group_words in groups:
-            raw_parts.extend(
-                _emit_part_with_bisection(emit_ctx, start_p, end_p, group_words)
-            )
-        return _finalize_notebook_parts(
-            raw_parts=raw_parts,
+        emit_ctx = _EmitContext(
+            reader=reader,
+            entries=entries,
+            budget=active_budget,
+            counter=counter,
             out_dir=out_dir,
-            source_path=pdf_path,
+            source_stem=pdf_path.stem,
+            keep_annots=keep_annots,
         )
-    except Exception:
-        for leftover in raw_parts:
-            leftover.temp_path.unlink(missing_ok=True)
-        raise
+        raw_parts: list[_RawWrittenPart] = []
+        try:
+            for start_p, end_p, group_words in groups:
+                raw_parts.extend(
+                    _emit_part_with_bisection(emit_ctx, start_p, end_p, group_words)
+                )
+            return _finalize_notebook_parts(
+                raw_parts=raw_parts,
+                entries=entries,
+                out_dir=out_dir,
+                source_path=pdf_path,
+                name_prefix=name_prefix,
+                include_section_slug=include_section_slug,
+            )
+        except Exception:
+            for leftover in raw_parts:
+                leftover.temp_path.unlink(missing_ok=True)
+            raise
 
 
 def write_notebook_manifest(
@@ -1353,50 +1991,51 @@ def build_bundle(
     Returns:
         ``BundleResult`` containing page totals, digest, and per-section spans.
     """
-    matched = [resolve_selector(entries, sel) for sel in spec.selectors]
-    writer = PdfWriter()
-    excluded: tuple[str, ...] | None = None if keep_annots else ("/Annots",)
+    with _large_pdf_configuration():
+        matched = [resolve_selector(entries, sel) for sel in spec.selectors]
+        writer = PdfWriter()
+        excluded: tuple[str, ...] | None = None if keep_annots else ("/Annots",)
 
-    section_records: list[ExtractedSectionRecord] = []
-    output_offset = 0
+        section_records: list[ExtractedSectionRecord] = []
+        output_offset = 0
 
-    for sel, entry in zip(spec.selectors, matched, strict=True):
-        writer.append(
-            reader,
-            pages=(entry.start_page, entry.end_page_exclusive),
-            import_outline=False,
-            excluded_fields=excluded,
-        )
-        _add_section_outline(
-            writer=writer,
-            entries=entries,
-            root=entry,
-            output_offset=output_offset,
-        )
-        span = entry.end_page_exclusive - entry.start_page
-        section_records.append(
-            ExtractedSectionRecord(
-                selector=f"{sel.kind}:{sel.pattern}",
-                matched_title=entry.title,
-                depth=entry.depth,
-                source_start_page=entry.start_page + 1,
-                source_end_page=entry.end_page_exclusive,
-                output_start_page=output_offset + 1,
-                output_end_page=output_offset + span,
-                page_count=span,
+        for sel, entry in zip(spec.selectors, matched, strict=True):
+            writer.append(
+                reader,
+                pages=(entry.start_page, entry.end_page_exclusive),
+                import_outline=False,
+                excluded_fields=excluded,
             )
-        )
-        output_offset += span
+            _add_section_outline(
+                writer=writer,
+                entries=entries,
+                root=entry,
+                output_offset=output_offset,
+            )
+            span = entry.end_page_exclusive - entry.start_page
+            section_records.append(
+                ExtractedSectionRecord(
+                    selector=f"{sel.kind}:{sel.pattern}",
+                    matched_title=entry.title,
+                    depth=entry.depth,
+                    source_start_page=entry.start_page + 1,
+                    source_end_page=entry.end_page_exclusive,
+                    output_start_page=output_offset + 1,
+                    output_end_page=output_offset + span,
+                    page_count=span,
+                )
+            )
+            output_offset += span
 
-    writer.add_metadata({
-        "/Title": spec.title,
-        "/Subject": f"{spec.dr_module}: {spec.description}",
-        "/Creator": f"pdf_notebook_splitter.py v{TOOL_VERSION} (pypdf {pypdf.__version__})",
-    })
+        writer.add_metadata({
+            "/Title": spec.title,
+            "/Subject": f"{spec.dr_module}: {spec.description}",
+            "/Creator": f"pdf_notebook_splitter.py v{TOOL_VERSION} (pypdf {pypdf.__version__})",
+        })
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    with out_path.open("wb") as handle:
-        _ = writer.write(handle)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with out_path.open("wb") as handle:
+            _ = writer.write(handle)
 
     size_bytes = out_path.stat().st_size
     sha256 = _compute_sha256(out_path)
@@ -1549,30 +2188,31 @@ def run_batch(
     source_page_counts: dict[str, int] = {}
     results: list[BundleResult] = []
 
-    for spec in specs:
-        src_path = (raw_dir / spec.source_pdf).resolve()
-        if not src_path.is_file():
-            raise FileNotFoundError(f"Source PDF not found: {src_path}")
-        if src_path not in cache:
-            reader = PdfReader(str(src_path))
-            entries = collect_bookmarks(reader)
-            cache[src_path] = (reader, entries)
-            source_page_counts[spec.source_pdf] = len(reader.pages)
+    with _large_pdf_configuration():
+        for spec in specs:
+            src_path = (raw_dir / spec.source_pdf).resolve()
+            if not src_path.is_file():
+                raise FileNotFoundError(f"Source PDF not found: {src_path}")
+            if src_path not in cache:
+                reader = PdfReader(str(src_path))
+                entries = collect_bookmarks(reader)
+                cache[src_path] = (reader, entries)
+                source_page_counts[spec.source_pdf] = len(reader.pages)
 
-        reader, entries = cache[src_path]
-        result = build_bundle(
-            reader=reader,
-            entries=entries,
-            spec=spec,
-            out_path=out_dir / spec.output_name,
-            keep_annots=keep_annots,
-        )
-        results.append(result)
-        size_mib = result.size_bytes / BYTES_PER_MIB
-        print(
-            f"[{result.dr_module}] {result.output_name}: "
-            f"{result.output_pages} pp ({size_mib:.2f} MiB) <- {result.source_pdf}"
-        )
+            reader, entries = cache[src_path]
+            result = build_bundle(
+                reader=reader,
+                entries=entries,
+                spec=spec,
+                out_path=out_dir / spec.output_name,
+                keep_annots=keep_annots,
+            )
+            results.append(result)
+            size_mib = result.size_bytes / BYTES_PER_MIB
+            print(
+                f"[{result.dr_module}] {result.output_name}: "
+                f"{result.output_pages} pp ({size_mib:.2f} MiB) <- {result.source_pdf}"
+            )
     return results, source_page_counts
 
 
@@ -1776,6 +2416,17 @@ def _add_notebook_and_output_args(parser: argparse.ArgumentParser) -> None:
         help="Word counting mode for --split-for-notebook (default exact).",
     )
     parser.add_argument(
+        "--name-prefix",
+        type=str,
+        default=None,
+        help="Optional filename prefix overriding source PDF stem in --split-for-notebook.",
+    )
+    parser.add_argument(
+        "--no-section-slugs",
+        action="store_true",
+        help="Omit bookmark-derived section slugs from --split-for-notebook filenames.",
+    )
+    parser.add_argument(
         "--manifest-out",
         type=Path,
         default=None,
@@ -1821,8 +2472,9 @@ def _run_list_mode(args: argparse.Namespace) -> int:
         Process exit status code (0 on success).
     """
     pdf_path = cast("Path", args.pdf)
-    reader = PdfReader(str(pdf_path))
-    entries = collect_bookmarks(reader)
+    with _large_pdf_configuration():
+        reader = PdfReader(str(pdf_path))
+        entries = collect_bookmarks(reader)
     filtered = filter_bookmarks(
         entries,
         max_depth=cast("int | None", args.max_depth),
@@ -1858,24 +2510,25 @@ def _run_single_mode(args: argparse.Namespace) -> int:
     if not selectors:
         raise ValueError("Provide at least one --prefix or --regex selector.")
 
-    reader = PdfReader(str(pdf_path))
-    entries = collect_bookmarks(reader)
-    title = cast("str | None", args.title) or out_path.stem
-    spec = SliceBundleSpec(
-        output_name=out_path.name,
-        source_pdf=pdf_path.name,
-        dr_module="CUSTOM",
-        title=title,
-        description="Single-file bookmark slice",
-        selectors=selectors,
-    )
-    result = build_bundle(
-        reader=reader,
-        entries=entries,
-        spec=spec,
-        out_path=out_path,
-        keep_annots=bool(args.keep_annots),
-    )
+    with _large_pdf_configuration():
+        reader = PdfReader(str(pdf_path))
+        entries = collect_bookmarks(reader)
+        title = cast("str | None", args.title) or out_path.stem
+        spec = SliceBundleSpec(
+            output_name=out_path.name,
+            source_pdf=pdf_path.name,
+            dr_module="CUSTOM",
+            title=title,
+            description="Single-file bookmark slice",
+            selectors=selectors,
+        )
+        result = build_bundle(
+            reader=reader,
+            entries=entries,
+            spec=spec,
+            out_path=out_path,
+            keep_annots=bool(args.keep_annots),
+        )
     size_mib = result.size_bytes / BYTES_PER_MIB
     print(f"Saved {result.output_pages} pp ({size_mib:.2f} MiB) -> {out_path}")
     return 0
@@ -1922,6 +2575,8 @@ def _run_notebook_split_mode(args: argparse.Namespace) -> int:
         out_dir=out_dir,
         budget=budget,
         keep_annots=bool(args.keep_annots),
+        name_prefix=cast("str | None", args.name_prefix),
+        include_section_slug=not bool(args.no_section_slugs),
     )
     source_total_pages = sum(p.page_count for p in parts)
 

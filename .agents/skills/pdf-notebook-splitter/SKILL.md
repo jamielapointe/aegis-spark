@@ -35,13 +35,18 @@ sections and automatic bisection on dense/image-heavy byte spikes):
 pixi run split-pdf \
   --pdf /path/to/DDI0487M_d_a-profile_architecture_reference_manual.pdf \
   --split-for-notebook \
+  --word-count-mode sampled \
+  --name-prefix DDI0487M_d \
   --out-dir /tmp/ddi0487_parts
 ```
 
 Optional tuning flags:
 
-- `--word-count-mode sampled` — samples up to 20 evenly spaced pages per span with a `1.25x` safety multiplier for rapid
-  chunking of 15,000+ page specs.
+- `--word-count-mode sampled` — precomputes a bounded document-wide grid sample with a `1.25x` safety multiplier for
+  rapid O(1) span chunking of 15,000+ page specs.
+- `--name-prefix DDI0487M_d` — overrides the raw PDF stem so section-descriptive filenames stay concise in Gemini
+  Notebook's Sources panel (e.g., `DDI0487M_d_part05_of_37_C6_2_A64_Base_Instruction_ABS_to_LDUMIN.pdf`); pass
+  `--no-section-slugs` to emit plain `<prefix>_partXX_of_YY.pdf` names.
 - `--max-words 200000 --max-mib 35 --max-pages 500` — tighten budgets below defaults for denser retrieval.
 - `--keep-annots` — preserve PDF `/Annots` link dictionaries (slower on huge manuals; stripped by default).
 
