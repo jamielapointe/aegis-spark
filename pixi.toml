@@ -32,6 +32,7 @@ lld = ">=23.1.6"
 llvm-tools = ">=23.1.6"
 ninja = ">=1.13.2,<2"
 prek = ">=0.6.0"
+pypdf = ">=7.3.1"
 pytest = ">=9.2.0"
 pytest-benchmark = ">=5.3.1"
 pytest-cov = ">=7.1.0"
@@ -110,6 +111,7 @@ test-python = "pytest tests/python -v --cov --cov-report=term-missing"
 test-hypothesis = "pytest tests/python/test_hypothesis_fuzz.py -v"
 test-qemu = "export PATH=\"$PATH:$HOME/.local/bin\" && python scripts/ci/run_qemu_smoke.py"
 demo-agent = "python -m simulation.agent_planner_demo"
+split-pdf = "python -m scripts.tools.pdf_notebook_splitter"
 
 [tasks.test]
 depends-on = [
