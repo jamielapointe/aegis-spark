@@ -6,7 +6,7 @@ globs: "simulation/**/*.py, simulation/**/*.pyi, scripts/**/*.py, tests/python/*
 
 # Rule: Python 3.15 Simulation, Packaging & CI Tooling Standards
 
-- **Applies to**: `simulation/**`, `scripts/ci/*.py`, `tests/python/*.py`, `pixi.toml`, `pyproject.toml`, `tombi.toml`
+- **Applies to**: `simulation/**`, `scripts/**/*.py`, `tests/python/*.py`, `pixi.toml`, `pyproject.toml`, `tombi.toml`
 - **Skill Reference**: `/python-pro`
 
 ---
