@@ -3,7 +3,7 @@ FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04@sha256:d94c97dd9cacf183d0
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG ALR_VERSION=2.1.1
-ARG PIXI_VERSION=v0.85.0
+ARG PIXI_VERSION=v0.86.0
 
 # Install system dependencies, cross-compilers, QEMU ARM64, and build utilities
 RUN apt-get update && apt-get install -y --no-install-recommends \
