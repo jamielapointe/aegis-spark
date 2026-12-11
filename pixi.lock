@@ -164,10 +164,10 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/prek-0.6.0-hf19af3b_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/python-3.15.2-hbb36913_103_cp315.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/rhash-1.4.6-hb03c661_2.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/ruff-0.17.6-hf19af3b_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/ruff-0.17.7-hf19af3b_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/rumdl-0.3.10-hf19af3b_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/tk-8.6.13-noxft_h1df4ec4_4.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/tombi-1.11.3-hf19af3b_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/tombi-1.12.0-hf19af3b_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/uv-0.13.10-he663f3b_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/uv-build-0.13.10-h402723e_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/xxhash-0.8.3-hec8ed23_1.conda
@@ -333,10 +333,10 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/prek-0.6.0-h328a733_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/python-3.15.2-h1c0d211_103_cp315.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/rhash-1.4.6-he30d5cf_2.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/ruff-0.17.6-h328a733_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/ruff-0.17.7-h328a733_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/rumdl-0.3.10-h328a733_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/tk-8.6.13-noxft_hf03c496_4.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/tombi-1.11.3-h328a733_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/tombi-1.12.0-h328a733_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/uv-0.13.10-h18dab41_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/uv-build-0.13.10-he59ebb5_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/xxhash-0.8.3-hdc50dc5_1.conda
@@ -532,12 +532,12 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/prek-0.6.0-h4140662_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/python-3.15.2-h3dc335a_103_cp315.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/rhash-1.4.6-h84a0fba_2.conda
-      - conda: https://conda.anaconda.org/conda-forge/osx-arm64/ruff-0.17.6-ha19a7bb_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/osx-arm64/ruff-0.17.7-h4140662_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/rumdl-0.3.10-h4140662_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/sigtool-codesign-0.1.3-h98dc951_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/tapi-1600.0.11.8-hb561403_4.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/tk-8.6.13-hbeba79b_4.conda
-      - conda: https://conda.anaconda.org/conda-forge/osx-arm64/tombi-1.11.3-ha19a7bb_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/osx-arm64/tombi-1.12.0-h4140662_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/uv-0.13.10-h4a07e35_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/uv-build-0.13.10-hf5009fd_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/xxhash-0.8.3-h579eaed_1.conda
@@ -1752,12 +1752,12 @@ packages:
     - rhash >=1.4.6,<2.0a0
   size: 194994
   timestamp: 1786731436520
-- conda: https://conda.anaconda.org/conda-forge/linux-64/ruff-0.17.6-hf19af3b_0.conda
-  sha256: 8ab84a2195359a2463e4d056697b0387a819a90444531cbfeac70fb7fb9aa0ef
-  md5: f2ea5df9b278c8cdffff20cdb5504ac2
+- conda: https://conda.anaconda.org/conda-forge/linux-64/ruff-0.17.7-hf19af3b_0.conda
+  sha256: 718024645f93d94cd9ba1b4b32d6f72db94da1df48ca4028047c6e683796c411
+  md5: 5eeed0df6c0ab125540bb96830d57670
   depends:
-  - __glibc >=2.17,<3.0.a0
   - libgcc >=15
+  - __glibc >=2.17,<3.0.a0
   constrains:
   - __glibc >=2.17
   license: MIT
@@ -1765,8 +1765,8 @@ packages:
   purls:
   - pkg:pypi/ruff?source=compressed-mapping
   run_exports: {}
-  size: 8932450
-  timestamp: 1795120717477
+  size: 9000181
+  timestamp: 1796963124308
 - conda: https://conda.anaconda.org/conda-forge/linux-64/rumdl-0.3.10-hf19af3b_0.conda
   sha256: ef801823b05841a92f4cd3955dbffd0f31940c12893ff0ed93044d068d83543a
   md5: 1f6a559ad9348b29119ad8f742768f9e
@@ -1798,20 +1798,20 @@ packages:
     - tk >=8.6.13,<8.7.0a0
   size: 3566806
   timestamp: 1787272857910
-- conda: https://conda.anaconda.org/conda-forge/linux-64/tombi-1.11.3-hf19af3b_0.conda
-  sha256: 0da800098bcad34be8551cae9d4268f56713f3b4132bdb965ce5741436c49d16
-  md5: 411afefb7c1a3a28cbbe5ab8d298fb2b
+- conda: https://conda.anaconda.org/conda-forge/linux-64/tombi-1.12.0-hf19af3b_0.conda
+  sha256: 6fad73d5d32dd104913c9748bc8cbdd0d31db9a9becbb99bb9891103ee51e6ce
+  md5: d3e57dd8e7de643935f160f764c7b6d1
   depends:
-  - libgcc >=15
   - __glibc >=2.17,<3.0.a0
+  - libgcc >=15
   constrains:
   - __glibc >=2.17
   license: MIT
   license_family: MIT
   purls: []
   run_exports: {}
-  size: 7615188
-  timestamp: 1794854842912
+  size: 7730310
+  timestamp: 1796846329185
 - conda: https://conda.anaconda.org/conda-forge/linux-64/uv-0.13.10-he663f3b_1.conda
   sha256: 2733250785c3c0fdddc13f9f3d0cebd7275e2fa779895544e77e1e0680a52790
   md5: 65370af6999f1f31ac2b5ce4bdee1032
@@ -2963,19 +2963,20 @@ packages:
     - rhash >=1.4.6,<2.0a0
   size: 211434
   timestamp: 1786731457243
-- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/ruff-0.17.6-h328a733_0.conda
-  sha256: ffecaab3fd4610c1b51b72641a7c3c578af21068111527b69abff34f88e2e2f7
-  md5: 775d9127c556cf260e87bdc27ea98ef7
+- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/ruff-0.17.7-h328a733_0.conda
+  sha256: 80915ce427ef6681a7f76933744efa9ddddf298766d6b3d365cfe2f7d3190605
+  md5: b32ffe12280ff2f18786d8aac830a7a5
   depends:
   - libgcc >=15
   constrains:
   - __glibc >=2.17
   license: MIT
   license_family: MIT
-  purls: []
+  purls:
+  - pkg:pypi/ruff?source=compressed-mapping
   run_exports: {}
-  size: 8600909
-  timestamp: 1795120721314
+  size: 8648689
+  timestamp: 1796963119661
 - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/rumdl-0.3.10-h328a733_0.conda
   sha256: d8490daee0c07b00ccfc1b91f5c5725475c8eed46f1d9f4a445eec949eae1115
   md5: 00853d1af173e3c26cf3924a4ccfbe99
@@ -3005,9 +3006,9 @@ packages:
     - tk >=8.6.13,<8.7.0a0
   size: 3664220
   timestamp: 1787272859143
-- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/tombi-1.11.3-h328a733_0.conda
-  sha256: 58533341b7c5495f33344b8d4d325318efd60f35c04c9b7d5dd34fe4c2208bf5
-  md5: cb7718e04f95bd85f0017d7d03d7148d
+- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/tombi-1.12.0-h328a733_0.conda
+  sha256: d64f8322596123414b0a64203f4f9a58e0b24227536aa5139e45cc00372f7a75
+  md5: f8a774d4e70a0742e18e5a12c7003ba9
   depends:
   - libgcc >=15
   constrains:
@@ -3016,8 +3017,8 @@ packages:
   license_family: MIT
   purls: []
   run_exports: {}
-  size: 7160415
-  timestamp: 1794854843861
+  size: 7278134
+  timestamp: 1796846335156
 - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/uv-0.13.10-h18dab41_1.conda
   sha256: 78ad8cd021dae9b33e8746707d347ece7a675d31b59709a384e3e8341ee378d9
   md5: 810f1f366454eee6499d838d27b3b9a6
@@ -4725,9 +4726,9 @@ packages:
     - rhash >=1.4.6,<2.0a0
   size: 185483
   timestamp: 1786732022220
-- conda: https://conda.anaconda.org/conda-forge/osx-arm64/ruff-0.17.6-ha19a7bb_0.conda
-  sha256: f713a51599cc9ab2bda569b1da1291de7c76e2f059d0c9d47f05afba5560b40c
-  md5: 2f4988fe5ce2e2b6a57647a9dd871043
+- conda: https://conda.anaconda.org/conda-forge/osx-arm64/ruff-0.17.7-h4140662_0.conda
+  sha256: 7e2afa26cab44392ae29e2a41751f39e485bcea4ff1ca48659a6f525c6bfdb2f
+  md5: c931bdd4e42ffb2a4adffb584dcd7669
   depends:
   - __osx >=11.0
   constrains:
@@ -4737,8 +4738,8 @@ packages:
   purls:
   - pkg:pypi/ruff?source=compressed-mapping
   run_exports: {}
-  size: 8221907
-  timestamp: 1795120731710
+  size: 8237261
+  timestamp: 1796963132102
 - conda: https://conda.anaconda.org/conda-forge/osx-arm64/rumdl-0.3.10-h4140662_0.conda
   sha256: 9bcc024e6132dc551e1e362d1a71a8efcb1b4c05ff856e56bc1786e9e024de6a
   md5: 6185a14f7c966f664994fb24b492c980
@@ -4790,9 +4791,9 @@ packages:
     - tk >=8.6.13,<8.7.0a0
   size: 3342183
   timestamp: 1787272852357
-- conda: https://conda.anaconda.org/conda-forge/osx-arm64/tombi-1.11.3-ha19a7bb_0.conda
-  sha256: 5cb0fd7b14417fa4845fd1bd75f3a70d34c4fce7e4e5e960c01e37d1ef277fa9
-  md5: 6eb06eb363adc939a07c0f935172b345
+- conda: https://conda.anaconda.org/conda-forge/osx-arm64/tombi-1.12.0-h4140662_0.conda
+  sha256: c675cba413fa6a25adf81e6da59e0fde858fba8d1697d45d19d83256a0e587bf
+  md5: f13467959c4f10828a32e68f0b59bc8f
   depends:
   - __osx >=11.0
   constrains:
@@ -4801,8 +4802,8 @@ packages:
   license_family: MIT
   purls: []
   run_exports: {}
-  size: 6881326
-  timestamp: 1794854854643
+  size: 7003612
+  timestamp: 1796846363378
 - conda: https://conda.anaconda.org/conda-forge/osx-arm64/uv-0.13.10-h4a07e35_1.conda
   sha256: 54490f05cf976ee99ac86ff3d58a1fef597f86ad2eac554da08aa5005cbbdddd
   md5: 7f58cf89fe5b9cbecf84292ef200b982
