@@ -111,7 +111,7 @@ aegis-spark/
 ├── tests/                      # Multi-tier verification: AUnit (Ada), GoogleTest (C++23), pytest/Hypothesis
 ├── scripts/ci/                 # CI verifiers (clang-tidy, clang-format, SPARK contracts, stack, QEMU, hygiene)
 ├── scripts/tools/              # Utility CLIs (Gemini Notebook PDF splitter & bookmark slicer)
-├── .devcontainer/              # Digest-pinned Ubuntu 24.04 DevContainer with Alire 2.1.1 & Pixi v0.85.0
+├── .devcontainer/              # Digest-pinned Ubuntu 24.04 DevContainer with Alire 2.1.1 & Pixi v0.86.0
 ├── .github/workflows/          # SHA-pinned GitHub Actions CI & OpenSSF Scorecard workflows
 └── renovate.jsonc              # Renovate v45 dependency automation & lockstep toolchain grouping
 ```
