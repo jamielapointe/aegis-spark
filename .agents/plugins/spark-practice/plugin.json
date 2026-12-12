@@ -1,0 +1,18 @@
+{
+  "name": "spark-practice",
+  "displayName": "SPARK Ada 2022 Robotics & AV TDD Practice",
+  "version": "0.1.0",
+  "description": "TDD-driven SPARK Ada 2022 formal verification coach for OS-agnostic physical robotics, autonomous vehicle safety envelopes, and zero-copy ISO C23 / C++23 FFI interoperability.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Start the autonomous SPARK Ada 2022 curriculum with /spark-tdd-coach to refresh Ada syntax and prove robotics safety contracts",
+    "Scaffold a custom OS-agnostic autonomous vehicle braking and TTC safety envelope exercise in SPARK Ada 2022 using /spark-tdd-coach",
+    "Set up a zero-copy SPARK Ada 2022 + ISO C23 and C++23 std::expected FFI command-interceptor kata with /spark-tdd-coach"
+  ],
+  "author": {
+    "name": "Jamie LaPointe",
+    "url": "https://github.com/jamielapointe"
+  },
+  "homepage": "https://github.com/jamielapointe/aegis-spark",
+  "repository": "https://github.com/jamielapointe/aegis-spark"
+}
