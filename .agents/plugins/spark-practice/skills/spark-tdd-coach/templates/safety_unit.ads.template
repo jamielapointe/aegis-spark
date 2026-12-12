@@ -1,0 +1,123 @@
+pragma Ada_2022;
+with Interfaces;   use Interfaces;
+with Interfaces.C; use Interfaces.C;
+
+--  OS-Agnostic Robotics / Autonomous Vehicle Safety Envelope Specification
+--  Traceable Requirements: {{REQ_PREFIX}}-REQ-001 .. {{REQ_PREFIX}}-REQ-004
+package {{PACKAGE_NAME}}
+   with SPARK_Mode => On
+is
+   Dof_Count      : constant := 6;
+   Max_Cmd_Age_Ns : constant Unsigned_64 := 5_000_000; --  5 ms monotonic budget
+   Max_Torque_Nm  : constant := 250.0;
+
+   type Joint_Index is range 0 .. Dof_Count - 1;
+
+   --  Constrained float subtypes statically banish IEEE-754 NaN and +/-Inf
+   subtype Finite_Torque_Nm is C_float range -Max_Torque_Nm .. Max_Torque_Nm;
+   subtype Non_Negative_Torque_Nm is C_float range 0.0 .. Max_Torque_Nm;
+
+   type Torque_Array is array (Joint_Index) of Finite_Torque_Nm
+      with Convention => C;
+
+   type Limit_Array is array (Joint_Index) of Non_Negative_Torque_Nm
+      with Convention => C;
+
+   type Gate_State is
+     (State_Init,
+      State_Active,
+      State_Fault_Latched)
+      with Convention => C, Size => 32;
+
+   for Gate_State use
+     (State_Init          => 0,
+      State_Active        => 1,
+      State_Fault_Latched => 2);
+
+   type Gate_Status is
+     (Status_Ok,
+      Status_Err_Not_Active,
+      Status_Err_Stale_Cmd,
+      Status_Err_Invalid_Scalar,
+      Status_Err_Limit_Exceeded,
+      Status_Err_Not_Implemented)
+      with Convention => C, Size => 32;
+
+   for Gate_Status use
+     (Status_Ok                  => 0,
+      Status_Err_Not_Active      => 1,
+      Status_Err_Stale_Cmd       => 2,
+      Status_Err_Invalid_Scalar  => 3,
+      Status_Err_Limit_Exceeded  => 4,
+      Status_Err_Not_Implemented => 255);
+
+   type Actuation_Command is record
+      Timestamp_Ns : Unsigned_64;
+      Desired_Nm   : Torque_Array;
+   end record
+      with Convention => C;
+
+   type Safety_Envelope is record
+      Max_Abs_Nm : Limit_Array;
+      State      : Gate_State;
+   end record
+      with Convention => C;
+
+   function Is_Zero_Torque (Values : Torque_Array) return Boolean is
+     (for all J in Joint_Index => Values (J) = 0.0)
+      with Ghost;
+
+   function Is_Fresh
+     (Cmd_Time_Ns : Unsigned_64;
+      Now_Ns      : Unsigned_64) return Boolean
+   is
+     (Now_Ns >= Cmd_Time_Ns
+      and then Now_Ns - Cmd_Time_Ns <= Max_Cmd_Age_Ns)
+      with Ghost;
+
+   function Within_Limits
+     (Desired : Torque_Array;
+      Limits  : Limit_Array) return Boolean
+   is
+     (for all J in Joint_Index => abs (Desired (J)) <= Limits (J))
+      with Ghost;
+
+   --  Gold-level safety command interceptor ({{REQ_PREFIX}}-REQ-001..004).
+   --  SPARK 28.0w FFI Ingress Note (UG Sec. 5.1.3 & 5.5.5, RM Sec. 13.9.1):
+   --  GNATprove assumes 'Valid is True on pure SPARK objects unless marked with
+   --  aspect Potentially_Invalid or validated in a thin C ingress wrapper.
+   procedure Evaluate_Command
+     (Env      : in out Safety_Envelope;
+      Cmd      :        Actuation_Command;
+      Now_Ns   :        Unsigned_64;
+      Safe_Out :    out Torque_Array;
+      Status   :    out Gate_Status)
+      with Potentially_Invalid => Cmd,
+           Export              => True,
+           Convention    => C,
+           External_Name => "{{C_SYMBOL_PREFIX}}_evaluate_command",
+           Global        => null,
+           Depends       =>
+             (Env      => (Env, Cmd, Now_Ns),
+              Safe_Out => (Env, Cmd, Now_Ns),
+              Status   => (Env, Cmd, Now_Ns)),
+           Always_Terminates,
+           Post          =>
+             Env.Max_Abs_Nm = Env'Old.Max_Abs_Nm
+             and then Status /= Status_Err_Not_Implemented
+             and then
+             (if Status = Status_Ok then
+                Env'Old.State = State_Active
+                and then Env.State = State_Active
+                and then Is_Fresh (Cmd.Timestamp_Ns, Now_Ns)
+                and then Within_Limits (Cmd.Desired_Nm, Env.Max_Abs_Nm)
+                and then Safe_Out = Cmd.Desired_Nm
+              else
+                Is_Zero_Torque (Safe_Out)
+                and then
+                (if Env'Old.State = State_Active then
+                   Env.State = State_Fault_Latched
+                 else
+                   Env.State = Env'Old.State));
+
+end {{PACKAGE_NAME}};

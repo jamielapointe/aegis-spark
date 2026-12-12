@@ -85,6 +85,10 @@ create subfolder `AGENTS.md` or `GEMINI.md` files below workspace root):
 - **Formatting & Linting**: Google Python Style Guide via `ruff` (`target-version = "py315"`, `line-length = 88`,
   `quote-style = "double"`, 23 rule families, `RUF201` full rule names in ignores). Format TOML with `tombi`
   (`pixi run format-toml`) and Markdown with `rumdl` (`120` columns GFM).
+- **SPARK & Polyglot TDD Practice Plugin (`.agents/plugins/spark-practice/`)**: Workspace Antigravity plugin exposing
+  `/spark-tdd-coach` alongside `pixi run spark-practice` (`scripts/tools/spark_practice.py`) to scaffold and verify
+  OS-agnostic physical robotics and autonomous vehicle katas across `spark`, `spark-c23`, `spark-cpp23`, and
+  `spark-c23-cpp23` inside gitignored `.agents/scratch/spark_practice/`.
 
 ---
 

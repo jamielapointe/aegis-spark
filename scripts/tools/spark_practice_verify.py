@@ -1,0 +1,753 @@
+"""Red/Green build, proof (gnatprove), and 4-tier test verifier for spark_practice."""
+
+import datetime
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import replace
+from pathlib import Path
+
+from scripts.tools.spark_practice_catalog import (
+    REPO_ROOT,
+    load_practice_state,
+    resolve_curriculum_module,
+    resolve_scratch_root,
+    save_practice_state,
+)
+from scripts.tools.spark_practice_models import (
+    PhaseName,
+    PracticeState,
+    StepResult,
+    TrackName,
+    VerifyReport,
+)
+
+
+_SPARK_ON_RE = re.compile(
+    r"\bSPARK_Mode\s*=>\s*On\b|\bpragma\s+SPARK_Mode\s*\(\s*On\s*\)"
+)
+_SPARK_OFF_RE = re.compile(
+    r"\bSPARK_Mode\s*=>\s*Off\b|\bpragma\s+SPARK_Mode\s*\(\s*Off\s*\)"
+)
+_ANNOTATE_RE = re.compile(
+    r"pragma\s+Annotate\s*\(\s*GNATprove\b(.*?)\)\s*;",
+    re.DOTALL,
+)
+
+REQUIRED_EXERCISE_FILES: tuple[str, ...] = (
+    "SPEC.md",
+    "SYNTAX_PRIMER.md",
+    "gnat_practice.adc",
+    "practice.gpr",
+)
+
+
+def _toolchain_env(repo_root: Path) -> dict[str, str]:
+    """Construct subprocess environment with Alire, Pixi, and safe CCACHE_DIR.
+
+    Returns:
+        Environment variable mapping ready for ``subprocess.run``.
+    """
+    env = dict(os.environ)
+    extra_bins: list[str] = []
+    conda_prefix = env.get("CONDA_PREFIX")
+    if conda_prefix:
+        extra_bins.append(str(Path(conda_prefix) / "bin"))
+    pixi_bin = repo_root / ".pixi" / "envs" / "default" / "bin"
+    if pixi_bin.is_dir():
+        extra_bins.append(str(pixi_bin))
+    extra_bins.extend([
+        str(Path.home() / ".local" / "bin"),
+        str(Path.home() / "development" / "alr" / "bin"),
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+    ])
+
+    existing = env.get("PATH", "").split(os.pathsep) if env.get("PATH") else []
+    merged: list[str] = list(existing)
+    for candidate in extra_bins:
+        if candidate not in merged and Path(candidate).is_dir():
+            merged.append(candidate)
+    env["PATH"] = os.pathsep.join(merged)
+
+    ccache_val = env.get("CCACHE_DIR", "")
+    if not ccache_val or "~" in ccache_val or "$" in ccache_val:
+        env["CCACHE_DIR"] = str(repo_root / ".cache" / "ccache")
+
+    if not env.get("CC"):
+        clang_bin = shutil.which("clang", path=env["PATH"])
+        if clang_bin:
+            env["CC"] = clang_bin
+    if not env.get("CXX"):
+        clangxx_bin = shutil.which("clang++", path=env["PATH"])
+        if clangxx_bin:
+            env["CXX"] = clangxx_bin
+    return env
+
+
+def _locate_tool(name: str, env: dict[str, str]) -> str:
+    """Resolve required executable ``name`` from ``env['PATH']``.
+
+    Args:
+        name: Executable name (e.g. ``"alr"``, ``"cmake"``, ``"ctest"``).
+        env: Subprocess environment mapping.
+
+    Returns:
+        Absolute path to executable.
+
+    Raises:
+        RuntimeError: If executable cannot be found.
+    """
+    resolved = shutil.which(name, path=env.get("PATH"))
+    if resolved is None:
+        raise RuntimeError(f"Required executable {name!r} not found on PATH.")
+    return resolved
+
+
+def resolve_exercise_dir(
+    slug_or_dir: str,
+    *,
+    output_dir: Path | None = None,
+    repo_root: Path = REPO_ROOT,
+) -> Path:
+    """Resolve ``slug_or_dir`` to an existing scaffolded exercise directory.
+
+    Args:
+        slug_or_dir: Filesystem directory path, module slug, or module ID.
+        output_dir: Optional practice root override.
+        repo_root: Repository root path.
+
+    Returns:
+        Resolved ``Path`` containing ``practice.gpr``.
+
+    Raises:
+        FileNotFoundError: If no scaffolded exercise directory matches.
+    """
+    direct = Path(slug_or_dir)
+    if direct.is_dir():
+        resolved_direct = direct.resolve()
+        if (resolved_direct / "practice.gpr").is_file():
+            return resolved_direct
+        nested = [
+            child
+            for child in sorted(resolved_direct.iterdir())
+            if child.is_dir() and (child / "practice.gpr").is_file()
+        ]
+        if len(nested) == 1:
+            return nested[0]
+
+    scratch_root = resolve_scratch_root(output_dir, repo_root=repo_root)
+    candidate = scratch_root / slug_or_dir
+    if (candidate / "practice.gpr").is_file():
+        return candidate
+
+    custom_prefixed = scratch_root / f"custom_{slug_or_dir}"
+    if (custom_prefixed / "practice.gpr").is_file():
+        return custom_prefixed
+
+    try:
+        mod = resolve_curriculum_module(slug_or_dir)
+    except ValueError:
+        mod = None
+    if mod is not None and (scratch_root / mod.slug / "practice.gpr").is_file():
+        return scratch_root / mod.slug
+
+    raise FileNotFoundError(
+        f"Scaffolded exercise {slug_or_dir!r} not found under {scratch_root}. "
+        f"Run `pixi run spark-practice scaffold {slug_or_dir}` first."
+    )
+
+
+def detect_exercise_track(exercise_dir: Path) -> TrackName:
+    """Detect which of the 4 tracks applies to ``exercise_dir``.
+
+    Args:
+        exercise_dir: Directory containing a scaffolded exercise.
+
+    Returns:
+        Detected ``TrackName``.
+    """
+    state = load_practice_state(exercise_dir)
+    if state is not None:
+        return state.track
+    has_cmake = (exercise_dir / "CMakeLists.txt").is_file()
+    if not has_cmake:
+        return "spark"
+    has_c23 = (exercise_dir / "c_src").is_dir()
+    has_cpp23 = (exercise_dir / "cpp_src").is_dir()
+    if has_c23 and has_cpp23:
+        return "spark-c23-cpp23"
+    if has_cpp23:
+        return "spark-cpp23"
+    return "spark-c23"
+
+
+def check_exercise_hygiene(exercise_dir: Path) -> StepResult:
+    """Validate required files, Ada 2022 headers, SPARK_Mode, and Annotate hygiene.
+
+    Args:
+        exercise_dir: Directory containing the scaffolded exercise.
+
+    Returns:
+        ``StepResult`` summarizing file and contract hygiene checks.
+    """
+    issues: list[str] = [
+        f"Missing required file: {rel}"
+        for rel in REQUIRED_EXERCISE_FILES
+        if not (exercise_dir / rel).is_file()
+    ]
+    src_dir = exercise_dir / "src"
+    ads_files = sorted(src_dir.glob("*.ads")) if src_dir.is_dir() else []
+    adb_files = sorted(src_dir.glob("*.adb")) if src_dir.is_dir() else []
+    if not ads_files or not adb_files:
+        issues.append("Expected at least one .ads and one .adb file inside src/.")
+
+    for ada_file in [*ads_files, *adb_files]:
+        rel = ada_file.relative_to(exercise_dir)
+        text = ada_file.read_text(encoding="utf-8")
+        if "pragma Ada_2022;" not in text:
+            issues.append(f"{rel}: Missing explicit 'pragma Ada_2022;'.")
+        has_on = bool(_SPARK_ON_RE.search(text))
+        has_off = bool(_SPARK_OFF_RE.search(text))
+        if not has_on and not has_off:
+            issues.append(f"{rel}: Missing explicit SPARK_Mode declaration.")
+        if ada_file.suffix == ".ads" and has_off:
+            issues.append(
+                f"{rel}: Package specification (.ads) must keep SPARK_Mode => On."
+            )
+        for match in _ANNOTATE_RE.finditer(text):
+            body = match.group(1)
+            if "False_Positive" in body or body.count(",") < 3:
+                issues.append(
+                    f"{rel}: Unjustified 'pragma Annotate (GNATprove, ...)' detected."
+                )
+
+    if issues:
+        return StepResult(
+            name="hygiene",
+            passed=False,
+            returncode=1,
+            command=(),
+            summary=f"Hygiene check failed ({len(issues)} issue(s)).",
+            diagnostics="\n".join(issues),
+        )
+    return StepResult(
+        name="hygiene",
+        passed=True,
+        returncode=0,
+        command=(),
+        summary=(
+            f"Verified {len(ads_files)} spec(s) and {len(adb_files)} body/bodies "
+            "with clean Ada 2022 & SPARK_Mode hygiene."
+        ),
+    )
+
+
+def _run_cmd(
+    cmd: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+) -> subprocess.CompletedProcess[str]:
+    """Run a subprocess command capturing combined stdout/stderr text.
+
+    Returns:
+        Completed subprocess result with UTF-8 stdout and stderr.
+    """
+    return subprocess.run(
+        cmd,
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _combine_output(proc: subprocess.CompletedProcess[str]) -> str:
+    """Combine and trim stdout and stderr from a completed process.
+
+    Returns:
+        Trimmed diagnostic text string.
+    """
+    parts = [part.strip() for part in (proc.stdout, proc.stderr) if part.strip()]
+    return "\n".join(parts)
+
+
+def _compile_spark_lib(
+    *,
+    alr_bin: str,
+    exercise_dir: Path,
+    assertions: str,
+    repo_root: Path,
+    env: dict[str, str],
+) -> StepResult:
+    """Compile ``practice.gpr`` via Alire's ``gprbuild`` with strict warnings-as-errors.
+
+    Returns:
+        ``StepResult`` describing the SPARK compilation outcome.
+    """
+    cmd = [
+        alr_bin,
+        "--non-interactive",
+        "exec",
+        "--",
+        "gprbuild",
+        "-P",
+        str(exercise_dir / "practice.gpr"),
+        "-p",
+        f"-XPRACTICE_ASSERTIONS={assertions}",
+    ]
+    proc = _run_cmd(cmd, cwd=repo_root, env=env)
+    passed = proc.returncode == 0
+    summary = (
+        f"SPARK library compiled cleanly (PRACTICE_ASSERTIONS={assertions})."
+        if passed
+        else f"SPARK library compilation failed (exit {proc.returncode})."
+    )
+    return StepResult(
+        name="spark_compile",
+        passed=passed,
+        returncode=proc.returncode,
+        command=tuple(cmd),
+        summary=summary,
+        diagnostics=_combine_output(proc),
+    )
+
+
+def parse_unproved_vcs(gnatprove_out: Path) -> tuple[bool, int]:
+    """Parse ``gnatprove.out`` summary table for unproved Verification Conditions.
+
+    Args:
+        gnatprove_out: Path to ``gnatprove.out`` summary file.
+
+    Returns:
+        Tuple ``(found_total_row, unproved_vc_count)``.
+    """
+    if not gnatprove_out.is_file():
+        return False, 0
+    for line in gnatprove_out.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Total"):
+            cols = stripped.split()
+            if not cols:
+                return False, 0
+            last_col = cols[-1]
+            if last_col == ".":
+                return True, 0
+            digits = re.sub(r"[^0-9]", "", last_col)
+            return True, (int(digits) if digits else 1)
+    return False, 0
+
+
+def _run_gnatprove(
+    *,
+    alr_bin: str,
+    exercise_dir: Path,
+    level: int,
+    repo_root: Path,
+    env: dict[str, str],
+) -> tuple[StepResult, int]:
+    """Execute ``gnatprove`` and confirm zero unproved Silver/Gold VCs.
+
+    Returns:
+        Tuple ``(prove_step_result, unproved_vc_count)``.
+    """
+    cmd = [
+        alr_bin,
+        "--non-interactive",
+        "exec",
+        "--",
+        "gnatprove",
+        "-P",
+        str(exercise_dir / "practice.gpr"),
+        "-XPRACTICE_ASSERTIONS=Check",
+        "--mode=all",
+        f"--level={level}",
+        "--prover=cvc5,z3,altergo",
+        "--warnings=error",
+        "--report=all",
+        "-j0",
+    ]
+    proc = _run_cmd(cmd, cwd=repo_root, env=env)
+    report_file = exercise_dir / "obj" / "Check" / "lib" / "gnatprove" / "gnatprove.out"
+    found_summary, unproved = parse_unproved_vcs(report_file)
+    diag = _combine_output(proc)
+    has_unproved_msg = "might fail" in diag or "unproved" in diag.lower()
+    passed = (
+        proc.returncode == 0
+        and found_summary
+        and unproved == 0
+        and not has_unproved_msg
+    )
+    if not passed and unproved == 0 and (proc.returncode != 0 or has_unproved_msg):
+        unproved = 1
+    summary = (
+        f"gnatprove --level={level} proved 100% of Silver/Gold VCs (0 unproved)."
+        if passed
+        else f"gnatprove --level={level} failed ({unproved} unproved VC(s))."
+    )
+    return (
+        StepResult(
+            name="gnatprove",
+            passed=passed,
+            returncode=proc.returncode,
+            command=tuple(cmd),
+            summary=summary,
+            diagnostics=diag,
+        ),
+        unproved,
+    )
+
+
+def _build_and_run_ada_tests(
+    *,
+    alr_bin: str,
+    exercise_dir: Path,
+    phase: PhaseName,
+    assertions: str,
+    repo_root: Path,
+    env: dict[str, str],
+) -> tuple[StepResult, StepResult]:
+    """Compile and execute the 4-tier AUnit test runner for ``spark`` track.
+
+    Returns:
+        Tuple ``(test_build_step, test_execution_step)``.
+    """
+    build_cmd = [
+        alr_bin,
+        "--non-interactive",
+        "exec",
+        "--",
+        "gprbuild",
+        "-P",
+        str(exercise_dir / "practice_tests.gpr"),
+        "-p",
+        f"-XPRACTICE_ASSERTIONS={assertions}",
+    ]
+    b_proc = _run_cmd(build_cmd, cwd=repo_root, env=env)
+    build_step = StepResult(
+        name="test_build",
+        passed=b_proc.returncode == 0,
+        returncode=b_proc.returncode,
+        command=tuple(build_cmd),
+        summary=(
+            "4-tier AUnit test harness compiled cleanly."
+            if b_proc.returncode == 0
+            else f"AUnit test harness build failed (exit {b_proc.returncode})."
+        ),
+        diagnostics=_combine_output(b_proc),
+    )
+    if not build_step.passed:
+        skipped = StepResult(
+            name="test_execution",
+            passed=False,
+            returncode=b_proc.returncode,
+            command=(),
+            summary="Skipped test execution due to build failure.",
+        )
+        return build_step, skipped
+
+    runner_bin = exercise_dir / "bin" / "practice_test_runner"
+    run_cmd = [str(runner_bin)]
+    r_proc = _run_cmd(run_cmd, cwd=exercise_dir, env=env)
+    return build_step, evaluate_test_run(
+        r_proc,
+        phase=phase,
+        command=tuple(run_cmd),
+        harness_label="AUnit 4-tier suite",
+    )
+
+
+def _build_and_run_cmake_tests(
+    *,
+    cmake_bin: str,
+    ctest_bin: str,
+    exercise_dir: Path,
+    phase: PhaseName,
+    assertions: str,
+    repo_root: Path,
+    env: dict[str, str],
+) -> tuple[StepResult, StepResult]:
+    """Configure, compile, and execute CMake 4.5+ C23/C++23 GoogleTest harness.
+
+    Returns:
+        Tuple ``(test_build_step, test_execution_step)``.
+    """
+    build_dir = exercise_dir / f"build_{phase}"
+    cfg_cmd = [
+        cmake_bin,
+        "-S",
+        str(exercise_dir),
+        "-B",
+        str(build_dir),
+        "-G",
+        "Ninja",
+        f"-DAEGIS_ALIRE_WORKSPACE={repo_root}",
+        f"-DPRACTICE_ASSERTIONS={assertions}",
+    ]
+    cfg_proc = _run_cmd(cfg_cmd, cwd=repo_root, env=env)
+    if cfg_proc.returncode != 0:
+        fail_cfg = StepResult(
+            name="test_build",
+            passed=False,
+            returncode=cfg_proc.returncode,
+            command=tuple(cfg_cmd),
+            summary=f"CMake configure failed (exit {cfg_proc.returncode}).",
+            diagnostics=_combine_output(cfg_proc),
+        )
+        return fail_cfg, StepResult(
+            name="test_execution",
+            passed=False,
+            returncode=cfg_proc.returncode,
+            command=(),
+            summary="Skipped test execution due to CMake configure failure.",
+        )
+
+    bld_cmd = [cmake_bin, "--build", str(build_dir)]
+    bld_proc = _run_cmd(bld_cmd, cwd=repo_root, env=env)
+    build_step = StepResult(
+        name="test_build",
+        passed=bld_proc.returncode == 0,
+        returncode=bld_proc.returncode,
+        command=tuple(bld_cmd),
+        summary=(
+            "CMake 4.5+ C23/C++23 + SPARK + GoogleTest target compiled cleanly."
+            if bld_proc.returncode == 0
+            else f"CMake build failed (exit {bld_proc.returncode})."
+        ),
+        diagnostics=_combine_output(bld_proc),
+    )
+    if not build_step.passed:
+        return build_step, StepResult(
+            name="test_execution",
+            passed=False,
+            returncode=bld_proc.returncode,
+            command=(),
+            summary="Skipped test execution due to CMake build failure.",
+        )
+
+    if phase == "red":
+        gtest_bin = build_dir / "practice_gtest_runner"
+        run_cmd = [str(gtest_bin)]
+        r_proc = _run_cmd(run_cmd, cwd=build_dir, env=env)
+    else:
+        run_cmd = [ctest_bin, "--test-dir", str(build_dir), "--output-on-failure"]
+        r_proc = _run_cmd(run_cmd, cwd=build_dir, env=env)
+
+    return build_step, evaluate_test_run(
+        r_proc,
+        phase=phase,
+        command=tuple(run_cmd),
+        harness_label="C23/C++23 GoogleTest 4-tier suite",
+    )
+
+
+def evaluate_test_run(
+    proc: subprocess.CompletedProcess[str],
+    *,
+    phase: PhaseName,
+    command: tuple[str, ...],
+    harness_label: str,
+) -> StepResult:
+    """Evaluate test runner exit code against strict Red vs Green phase oracle rules.
+
+    Args:
+        proc: Completed test runner process result.
+        phase: Target verification phase (``"red"`` or ``"green"``).
+        command: Executed test runner command tuple.
+        harness_label: Human-readable test harness name.
+
+    Returns:
+        ``StepResult`` reflecting Red failure-oracle or Green pass-oracle status.
+    """
+    diag = _combine_output(proc)
+    rc = proc.returncode
+    if phase == "red":
+        crashed = rc < 0 or rc >= 128 or "Segmentation fault" in diag
+        passed = rc > 0 and not crashed
+        if rc == 0:
+            summary = (
+                f"ANTI-SPOILER VIOLATION: {harness_label} passed in --phase red "
+                "(stubs leaked a working solution or tests are vacuous)."
+            )
+        elif crashed:
+            summary = f"{harness_label} crashed with signal/exit {rc} in --phase red."
+        else:
+            summary = f"{harness_label} failed cleanly as expected in --phase red (exit {rc})."
+        return StepResult(
+            name="test_execution",
+            passed=passed,
+            returncode=rc,
+            command=command,
+            summary=summary,
+            diagnostics=diag,
+        )
+
+    passed = rc == 0
+    summary = (
+        f"{harness_label} passed 100% of tests in --phase green."
+        if passed
+        else f"{harness_label} failed in --phase green (exit {rc})."
+    )
+    return StepResult(
+        name="test_execution",
+        passed=passed,
+        returncode=rc,
+        command=command,
+        summary=summary,
+        diagnostics=diag,
+    )
+
+
+def _record_verified_state(
+    exercise_dir: Path,
+    *,
+    track: TrackName,
+    phase: PhaseName,
+    level: int,
+    passed: bool,
+) -> None:
+    """Persist verification outcome into ``.practice_state.json``."""
+    now_iso = datetime.datetime.now(datetime.UTC).isoformat()
+    existing = load_practice_state(exercise_dir)
+    if existing is None:
+        existing = PracticeState(
+            slug=exercise_dir.name,
+            module_id="CUSTOM",
+            title=exercise_dir.name,
+            track=track,
+            prefix="CUSTOM",
+            is_custom=True,
+            scaffolded_at=now_iso,
+        )
+    updated = replace(
+        existing,
+        red_verified=existing.red_verified or (passed and phase == "red"),
+        green_verified=existing.green_verified or (passed and phase == "green"),
+        green_level=level if (passed and phase == "green") else existing.green_level,
+        last_phase=phase,
+        last_verified_at=now_iso,
+    )
+    save_practice_state(exercise_dir, updated)
+
+
+def verify_exercise(
+    slug_or_dir: str,
+    *,
+    phase: PhaseName,
+    level: int = 4,
+    output_dir: Path | None = None,
+    repo_root: Path = REPO_ROOT,
+) -> VerifyReport:
+    """Run full ``--phase red`` or ``--phase green`` verification on an exercise.
+
+    Args:
+        slug_or_dir: Exercise slug, numeric ID, or directory path.
+        phase: Verification target phase (``"red"`` or ``"green"``).
+        level: ``gnatprove`` proof level (``2`` or ``4``; used in ``--phase green``).
+        output_dir: Optional practice scratch root override.
+        repo_root: Repository root path containing ``alire.toml``.
+
+    Returns:
+        Structured ``VerifyReport`` detailing every stage and VC count.
+    """
+    ex_dir = resolve_exercise_dir(
+        slug_or_dir,
+        output_dir=output_dir,
+        repo_root=repo_root,
+    )
+    track = detect_exercise_track(ex_dir)
+    env = _toolchain_env(repo_root)
+    alr_bin = _locate_tool("alr", env)
+    assertions = "Ignore" if phase == "red" else "Check"
+
+    steps: list[StepResult] = []
+    unproved_vcs = 0
+
+    hygiene_step = check_exercise_hygiene(ex_dir)
+    steps.append(hygiene_step)
+    if not hygiene_step.passed:
+        return VerifyReport(
+            slug=ex_dir.name,
+            exercise_dir=str(ex_dir),
+            track=track,
+            phase=phase,
+            level=level,
+            passed=False,
+            unproved_vcs=0,
+            steps=tuple(steps),
+        )
+
+    compile_step = _compile_spark_lib(
+        alr_bin=alr_bin,
+        exercise_dir=ex_dir,
+        assertions=assertions,
+        repo_root=repo_root,
+        env=env,
+    )
+    steps.append(compile_step)
+    if not compile_step.passed:
+        return VerifyReport(
+            slug=ex_dir.name,
+            exercise_dir=str(ex_dir),
+            track=track,
+            phase=phase,
+            level=level,
+            passed=False,
+            unproved_vcs=0,
+            steps=tuple(steps),
+        )
+
+    if phase == "green":
+        prove_step, unproved_vcs = _run_gnatprove(
+            alr_bin=alr_bin,
+            exercise_dir=ex_dir,
+            level=level,
+            repo_root=repo_root,
+            env=env,
+        )
+        steps.append(prove_step)
+
+    if track == "spark":
+        t_build, t_run = _build_and_run_ada_tests(
+            alr_bin=alr_bin,
+            exercise_dir=ex_dir,
+            phase=phase,
+            assertions=assertions,
+            repo_root=repo_root,
+            env=env,
+        )
+    else:
+        cmake_bin = _locate_tool("cmake", env)
+        ctest_bin = _locate_tool("ctest", env)
+        t_build, t_run = _build_and_run_cmake_tests(
+            cmake_bin=cmake_bin,
+            ctest_bin=ctest_bin,
+            exercise_dir=ex_dir,
+            phase=phase,
+            assertions=assertions,
+            repo_root=repo_root,
+            env=env,
+        )
+    steps.extend([t_build, t_run])
+
+    all_passed = all(step.passed for step in steps)
+    _record_verified_state(
+        ex_dir,
+        track=track,
+        phase=phase,
+        level=level,
+        passed=all_passed,
+    )
+    return VerifyReport(
+        slug=ex_dir.name,
+        exercise_dir=str(ex_dir),
+        track=track,
+        phase=phase,
+        level=level,
+        passed=all_passed,
+        unproved_vcs=unproved_vcs,
+        steps=tuple(steps),
+    )

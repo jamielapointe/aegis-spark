@@ -80,6 +80,11 @@ pixi run test-qemu
 # Launch interactive Untrusted AI Planner -> SPARK Safety Gate demo
 pixi run demo-agent
 
+# Scaffold and verify SPARK Ada 2022 + ISO C23/C++23 robotics & AV TDD practice katas
+pixi run spark-practice list
+pixi run spark-practice scaffold 01_strong_types_nan_shield
+pixi run spark-practice verify 01_strong_types_nan_shield --phase red
+
 # Split large reference PDFs into upload-ready chunks below Gemini Notebook limits
 pixi run split-pdf --pdf /path/to/manual.pdf --split-for-notebook --out-dir /tmp/notebook_parts
 
@@ -104,13 +109,14 @@ aegis-spark/
 ├── cmake/                      # Modular CMake helpers (FindAlire, CompilerWarnings, ProjectOptions, Sanitizers)
 ├── AGENTS.md                   # Root architectural invariants & Antigravity 2.34.0 rule index
 ├── .agents/rules/              # Scoped rules (spark-safety, c23-abi, cpp23, cmake, python)
+├── .agents/plugins/spark-practice/ # Antigravity workspace TDD coach plugin (/spark-tdd-coach)
 ├── .agents/skills/             # Project Antigravity skills (pdf-notebook-splitter)
 ├── src/                        # SPARK Ada 2022 (.ads/.adb), ISO C23 (.c/.h) & Dual-Tier HAL (src/hal/*)
 ├── simulation/                 # Python 3.15 AI trajectory planner demo (agent_planner_demo)
 ├── target/qemu-virt-aarch64/   # Bare-metal ARM64 QEMU virt crate, linker script, startup ASM & minimal RTS
 ├── tests/                      # Multi-tier verification: AUnit (Ada), GoogleTest (C++23), pytest/Hypothesis
 ├── scripts/ci/                 # CI verifiers (clang-tidy, clang-format, SPARK contracts, stack, QEMU, hygiene)
-├── scripts/tools/              # Utility CLIs (Gemini Notebook PDF splitter & bookmark slicer)
+├── scripts/tools/              # Utility CLIs (SPARK/C23/C++23 TDD practice coach & Gemini Notebook PDF splitter)
 ├── .devcontainer/              # Digest-pinned Ubuntu 24.04 DevContainer with Alire 2.1.1 & Pixi v0.86.0
 ├── .github/workflows/          # SHA-pinned GitHub Actions CI & OpenSSF Scorecard workflows
 └── renovate.jsonc              # Renovate v45 dependency automation & lockstep toolchain grouping
