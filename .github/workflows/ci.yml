@@ -175,10 +175,12 @@ jobs:
           pixi run cmake --install build/dev-release --prefix build/dev-release/stage
           CPS_FILE="$(find build/dev-release/stage -name 'aegis_spark.cps' -print -quit)"
           SBOM_FILE="$(find build/dev-release/stage -name '*aegis_spark*.spdx.json' -print -quit)"
-          test -n "$CPS_FILE" && test -f "$CPS_FILE"
-          test -n "$SBOM_FILE" && test -f "$SBOM_FILE"
-          ! grep -q "project_options" "$CPS_FILE"
-          ! grep -q "project_warnings" "$CPS_FILE"
+          test -f "$CPS_FILE"
+          test -f "$SBOM_FILE"
+          if grep -qE 'project_(options|warnings|sanitizers|architecture|coverage)' "$CPS_FILE"; then
+            echo "Leaked internal target in CPS: $CPS_FILE" >&2
+            exit 1
+          fi
 
       - name: Cross-compile & execute Linux aarch64 CTest under qemu-aarch64
         run: |

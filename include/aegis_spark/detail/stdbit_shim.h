@@ -2,7 +2,7 @@
 
 #include "aegis_spark/detail/abi_macros.h"
 
-#if __has_include(<stdbit.h>)
+#if !defined(__cplusplus) && __has_include(<stdbit.h>)
 #include <stdbit.h>  // IWYU pragma: export
 #else
 
