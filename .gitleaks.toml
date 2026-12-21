@@ -1,5 +1,14 @@
 title = "Aegis-SPARK Gitleaks Configuration"
 
+[extend]
+useDefault = true
+
+[[rules]]
+id = "aegis-google-api-key"
+description = "Google Cloud / Gemini API Key (AIza...)"
+regex = '''AIza[0-9A-Za-z\-_]{35}'''
+keywords = ["AIza"]
+
 [allowlist]
 description = "Allow sanitized test fixtures and documentation examples"
 paths = [

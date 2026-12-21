@@ -21,6 +21,9 @@ jobs:
     name: Lint, Hygiene & C23 Clang-Tidy
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,6 +43,14 @@ jobs:
           pixi-version: v0.86.0
           environments: default cmake-fmt
           cache: true
+
+      - name: Restore ccache compiler cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**', 'pixi.lock') }}
+          restore-keys: |
+            ccache-lint-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Run pre-commit quality & security gates (prek)
         env:
@@ -83,29 +94,118 @@ jobs:
           environments: default cmake-fmt
           cache: true
 
+      - name: Restore ccache compiler cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-prove-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**', 'pixi.lock') }}
+          restore-keys: |
+            ccache-prove-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Install QEMU system emulator (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y qemu-system-arm ipxe-qemu
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-arm ipxe-qemu
 
       - name: Install QEMU system emulator (macOS)
         if: runner.os == 'macOS'
         run: brew install qemu || true
 
-      - name: Run Gold-level SPARK formal verification & static stack check
+      - name: Run Gold-level SPARK formal verification, SARIF/ghost audit & static stack check
         run: |
           pixi run prove-ci
+          pixi run verify-spark
+          pixi run ada-format-check
           pixi run verify-stack
 
-      - name: Run CMake host-sim-debug & ASan/UBSan workflows
+      - name: Run CMake dev-debug & ci-debug (ASan/UBSan) workflows
         run: |
           pixi run cmake-workflow
           pixi run test-gtest-asan
 
-      - name: Run ThreadSanitizer workflow (Linux)
+      - name: Run ThreadSanitizer (ci-tsan) workflow (Linux)
         if: runner.os == 'Linux'
         run: pixi run test-tsan
 
-      - name: Run Python integration suite & bare-metal QEMU ARM64 smoke test
+      - name: Run Python 3.15 integration suite & bare-metal QEMU ARM64 smoke test
         run: |
           pixi run test-python
           pixi run test-qemu
+
+  cross-and-packaging:
+    name: Cross-Compilation & Packaging
+    needs: lint-and-hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: "true"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Alire (alr)
+        uses: alire-project/setup-alire@fc4c8ce471aa30b3af0d39ce15add1ee9eaf28f2 # v6.0.0
+        with:
+          version: "2.1.1"
+          toolchain: "gnat_native gprbuild"
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.86.0
+          environments: default cmake-fmt
+          cache: true
+
+      - name: Restore ccache compiler cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-cross-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**', 'pixi.lock') }}
+          restore-keys: |
+            ccache-cross-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install Linux aarch64 cross-toolchain sysroot & QEMU user emulator
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user
+
+      - name: Verify dev-release build & staged CPS / SPDX 3.0.1 SBOM packaging
+        run: |
+          pixi run cmake --workflow --preset dev-release
+          pixi run cmake --install build/dev-release --prefix build/dev-release/stage
+          CPS_FILE="$(find build/dev-release/stage -name 'aegis_spark.cps' -print -quit)"
+          SBOM_FILE="$(find build/dev-release/stage -name '*aegis_spark*.spdx.json' -print -quit)"
+          test -n "$CPS_FILE" && test -f "$CPS_FILE"
+          test -n "$SBOM_FILE" && test -f "$SBOM_FILE"
+          ! grep -q "project_options" "$CPS_FILE"
+          ! grep -q "project_warnings" "$CPS_FILE"
+
+      - name: Cross-compile & execute Linux aarch64 CTest under qemu-aarch64
+        run: |
+          (cd target/qemu-virt-aarch64 && alr --non-interactive printenv >/dev/null)
+          pixi run check-cross-linux-aarch64
+          pixi run llvm-readobj -h build/cross-linux-aarch64/lib/libhalos_mailbox.a | grep -q "Machine: EM_AARCH64"
+          test -f build/cross-linux-aarch64/bin/aegis_spark_cross_smoke
+          pixi run llvm-readobj -h build/cross-linux-aarch64/bin/aegis_spark_cross_smoke | grep -q "Machine: EM_AARCH64"
+
+      - name: Verify freestanding QNX 8.0 aarch64 ELF EM_AARCH64 static archives
+        run: |
+          pixi run check-cross-qnx
+          pixi run llvm-readobj -h build/qnx-aarch64-ci/lib/libhalos_mailbox.a | grep -q "Machine: EM_AARCH64"
+          pixi run llvm-readobj -h build/qnx-aarch64-ci/lib/libhalos_c_logger.a | grep -q "Machine: EM_AARCH64"
+
+      - name: Build isolated Python 3.15 wheel (uv build --no-sources) & smoke-test imports
+        run: |
+          pixi run check-wheel
+          WHEEL_STAGE="$(mktemp -d)"
+          pixi run uv build --wheel --no-sources --out-dir "$WHEEL_STAGE/dist"
+          pixi run uv pip install --target "$WHEEL_STAGE/site" --no-deps "$WHEEL_STAGE"/dist/aegis_spark-*.whl
+          WHEEL_SITE="$WHEEL_STAGE/site" pixi run python -c '
+          import os, sys
+          site_dir = os.environ["WHEEL_SITE"]
+          sys.path = [site_dir, *[p for p in sys.path if "aegis-spark" not in p]]
+          import aegis_spark, aegis_spark.ffi, aegis_spark.planner
+          assert os.path.realpath(aegis_spark.__file__).startswith(os.path.realpath(site_dir)), aegis_spark.__file__
+          print(f"[OK] Isolated wheel import verified from {aegis_spark.__file__}")
+          '
+          pixi run python -c 'import shutil, sys; shutil.rmtree(sys.argv[1])' "$WHEEL_STAGE"

@@ -80,6 +80,19 @@
       "depNameTemplate": "prefix-dev/pixi",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Track Pixi CLI releases for prefix-dev/setup-pixi pixi-version inputs in GitHub Actions workflows",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "uses:\\s*prefix-dev/setup-pixi@[^\\n]+\\n\\s*with:\\n(?:\\s+[\\w-]+:[^\\n]+\\n)*?\\s*pixi-version:\\s*[\"']?v?(?<currentValue>\\d+\\.\\d+\\.\\d+)[\"']?"
+      ],
+      "depNameTemplate": "prefix-dev/pixi",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
     }
   ],
 

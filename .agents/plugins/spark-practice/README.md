@@ -1,8 +1,8 @@
 # `spark-practice` — SPARK Ada 2022 Robotics & AV TDD Practice Plugin
 
-`spark-practice` is an Antigravity 2.40.0 workspace plugin for `aegis-spark` providing an interactive, test- and
-proof-driven crash course in **SPARK Ada 2022** formal verification and zero-copy **ISO C23 / ISO C++23** FFI
-interoperability.
+`spark-practice` is an Antigravity workspace plugin for `aegis-spark` (also registered via `.agents/skills.json` for
+Antigravity CLI, Remote Agents, App, and IDE discovery) providing an interactive, test- and proof-driven crash course in
+**SPARK Ada 2022** formal verification and zero-copy **ISO C23 / ISO C++23** FFI interoperability.
 
 Manage this plugin in Antigravity Customizations via `[spark-practice](customization://spark-practice)` and invoke its
 bundled coaching skill with `/spark-tdd-coach`.
@@ -23,7 +23,7 @@ bundled coaching skill with `/spark-tdd-coach`.
   - `spark-c23`: Bidirectional zero-copy SPARK Ada 2022 <-> ISO C23 (`-std=c23`, `static_assert`, `<stdckdint.h>`).
   - `spark-cpp23`: Stand-Alone SPARK static libraries wrapped by `-std=c++23 -fno-exceptions -fno-rtti` RAII facades
     using `std::expected<T, E>`, `std::span`, and GoogleTest.
-  - `spark-c23-cpp23`: Tri-language `alignas(64)` C23 telemetry frames -> Gold-proved SPARK safety kernel -> C++23
+  - `spark-c23-cpp23`: Tri-language `alignas(128)` C23 telemetry frames -> Gold-proved SPARK safety kernel -> C++23
     `std::expected` executive and fault-injection test harness.
 - **Strict Red-Green-Gold Anti-Spoiler Protocol**: Exercises scaffold into gitignored
   `.agents/scratch/spark_practice/<slug>/` with complete contracts and clean red-phase stubs so active katas never

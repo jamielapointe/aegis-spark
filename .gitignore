@@ -29,6 +29,7 @@ share/
 gnatprove/
 **/gnatprove/
 *.spark
+*.sarif
 gnatprove.out
 why3session.xml
 why3shapes.*
@@ -163,6 +164,7 @@ var/
 wheels/
 share/python-wheels/
 *.egg-info/
+python/src/*.egg-info/
 .installed.cfg
 *.egg
 MANIFEST

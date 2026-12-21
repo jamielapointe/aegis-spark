@@ -1,4 +1,5 @@
 {
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "spark-practice",
   "displayName": "SPARK Ada 2022 Robotics & AV TDD Practice",
   "version": "0.1.0",
@@ -14,5 +15,16 @@
     "url": "https://github.com/jamielapointe"
   },
   "homepage": "https://github.com/jamielapointe/aegis-spark",
-  "repository": "https://github.com/jamielapointe/aegis-spark"
+  "repository": "https://github.com/jamielapointe/aegis-spark",
+  "license": "MIT",
+  "keywords": [
+    "ada-spark",
+    "spark-ada-2022",
+    "formal-verification",
+    "robotics",
+    "autonomous-vehicles",
+    "c23",
+    "cpp23",
+    "tdd"
+  ]
 }
