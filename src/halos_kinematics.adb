@@ -4,6 +4,39 @@ package body Halos_Kinematics
   with SPARK_Mode => On
 is
 
+   function Is_Valid_Kinematic_State (S : Halos_Kinematic_State) return Boolean is
+   begin
+      if not S.HSM.State'Valid or else not S.HSM.Last_Fault_Code'Valid then
+         return False;
+      end if;
+
+      for I in Dof_Index loop
+         if not S.Last_Cmd.Position_Rad (I)'Valid
+           or else not S.Last_Cmd.Velocity_Rad (I)'Valid
+           or else not S.Last_Cmd.Torque_Nm (I)'Valid
+           or else not S.Limits.Max_Abs_Position_Rad (I)'Valid
+           or else not S.Limits.Max_Abs_Velocity_Rad (I)'Valid
+           or else not S.Limits.Max_Abs_Torque_Nm (I)'Valid
+           or else not S.Limits.Max_Delta_Torque_Step (I)'Valid
+         then
+            return False;
+         end if;
+
+         pragma
+           Loop_Invariant
+             (for all K in Dof_Index'First .. I =>
+                S.Last_Cmd.Position_Rad (K)'Valid
+                and then S.Last_Cmd.Velocity_Rad (K)'Valid
+                and then S.Last_Cmd.Torque_Nm (K)'Valid
+                and then S.Limits.Max_Abs_Position_Rad (K)'Valid
+                and then S.Limits.Max_Abs_Velocity_Rad (K)'Valid
+                and then S.Limits.Max_Abs_Torque_Nm (K)'Valid
+                and then S.Limits.Max_Delta_Torque_Step (K)'Valid);
+      end loop;
+
+      return True;
+   end Is_Valid_Kinematic_State;
+
    procedure Latch_Kinematic_Fault (HSM : in out Halos_HSM_Instance; Fault : Halos_Fault_Code)
    with
      Global => null,
@@ -15,7 +48,7 @@ is
    begin
       HSM.State := State_Fault_Estop;
       HSM.Last_Fault_Code := Fault;
-      HSM.Transition_Count := HSM.Transition_Count + 1;
+      HSM.Transition_Count := @ + 1;
    end Latch_Kinematic_Fault;
 
    procedure Init (State : out Halos_Kinematic_State) is
@@ -44,6 +77,12 @@ is
       Safe_Torque_Out := [others => 0.0];
       Safe_Vel_Out := [others => 0.0];
 
+      if not Is_Valid_Kinematic_State (State) then
+         State := Scrubbed_Fault_Kinematic_State;
+         Status := HSM_Err_Invalid_Transition;
+         return;
+      end if;
+
       if State.HSM.State /= State_Active and then State.HSM.State /= State_Degraded then
          Status := HSM_Err_Invalid_Transition;
          return;
@@ -62,7 +101,8 @@ is
 
          pragma
            Loop_Invariant
-             (State = State'Loop_Entry
+             (State'Valid_Scalars
+                and then State = State'Loop_Entry
                 and then Is_Zero_Torque (Safe_Torque_Out)
                 and then Is_Zero_Velocity (Safe_Vel_Out)
                 and then (for all K in Dof_Index'First .. I =>
@@ -113,7 +153,8 @@ is
 
          pragma
            Loop_Invariant
-             (State = State'Loop_Entry
+             (State'Valid_Scalars
+                and then State = State'Loop_Entry
                 and then Cmd_In'Valid_Scalars
                 and then Is_Zero_Torque (Safe_Torque_Out)
                 and then Is_Zero_Velocity (Safe_Vel_Out)
@@ -139,7 +180,8 @@ is
 
          pragma
            Loop_Invariant
-             (State = State'Loop_Entry
+             (State'Valid_Scalars
+                and then State = State'Loop_Entry
                 and then Cmd_In'Valid_Scalars
                 and then Within_Kinematic_Envelope (Cmd_In, State.Last_Cmd, State.Limits)
                 and then (for all K in Dof_Index'First .. I =>

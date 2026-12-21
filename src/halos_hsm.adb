@@ -18,7 +18,7 @@ is
       if Event = Event_Fault_Detected and then HSM.State /= State_Fault_Estop then
          HSM.State := State_Fault_Estop;
          HSM.Last_Fault_Code := Fault_Code;
-         HSM.Transition_Count := HSM.Transition_Count + 1;
+         HSM.Transition_Count := @ + 1;
          Status := HSM_Ok;
          return;
       end if;
@@ -28,12 +28,12 @@ is
             if Event = Event_Self_Test_Passed then
                HSM.State := State_Active;
                HSM.Last_Fault_Code := Fault_None;
-               HSM.Transition_Count := HSM.Transition_Count + 1;
+               HSM.Transition_Count := @ + 1;
                Status := HSM_Ok;
             elsif Event = Event_Self_Test_Failed then
                HSM.State := State_Fault_Estop;
                HSM.Last_Fault_Code := Fault_Hardware_Bist;
-               HSM.Transition_Count := HSM.Transition_Count + 1;
+               HSM.Transition_Count := @ + 1;
                Status := HSM_Ok;
             else
                Status := HSM_Err_Invalid_Transition;
@@ -42,7 +42,7 @@ is
          when State_Active      =>
             if Event = Event_Degrade_Requested then
                HSM.State := State_Degraded;
-               HSM.Transition_Count := HSM.Transition_Count + 1;
+               HSM.Transition_Count := @ + 1;
                Status := HSM_Ok;
             else
                Status := HSM_Err_Invalid_Transition;
@@ -51,7 +51,7 @@ is
          when State_Degraded    =>
             if Event = Event_Recover_Nominal then
                HSM.State := State_Active;
-               HSM.Transition_Count := HSM.Transition_Count + 1;
+               HSM.Transition_Count := @ + 1;
                Status := HSM_Ok;
             else
                Status := HSM_Err_Invalid_Transition;
@@ -62,9 +62,38 @@ is
       end case;
    end Process_Event;
 
+   procedure Process_Event_C
+     (HSM            : in out Halos_HSM_Instance;
+      Raw_Event      : Unsigned_32;
+      Raw_Fault_Code : Unsigned_32;
+      Status         : out Halos_Hsm_Status) is
+   begin
+      if not HSM.State'Valid
+        or else not HSM.Last_Fault_Code'Valid
+        or else Raw_Event > Halos_Hsm_Event'Pos (Halos_Hsm_Event'Last)
+        or else Raw_Fault_Code > Halos_Fault_Code'Pos (Halos_Fault_Code'Last)
+      then
+         HSM := Scrubbed_Fault_Hsm;
+         Status := HSM_Err_Invalid_Transition;
+         return;
+      end if;
+
+      Process_Event
+        (HSM        => HSM,
+         Event      => Halos_Hsm_Event'Val (Natural (Raw_Event)),
+         Fault_Code => Halos_Fault_Code'Val (Natural (Raw_Fault_Code)),
+         Status     => Status);
+   end Process_Event_C;
+
    procedure Trigger_Reset
      (HSM : in out Halos_HSM_Instance; Reset_Key : Unsigned_32; Status : out Halos_Hsm_Status) is
    begin
+      if not HSM.State'Valid or else not HSM.Last_Fault_Code'Valid then
+         HSM := Scrubbed_Fault_Hsm;
+         Status := HSM_Err_Invalid_Transition;
+         return;
+      end if;
+
       if HSM.State /= State_Fault_Estop then
          Status := HSM_Err_Invalid_Transition;
          return;
@@ -77,7 +106,7 @@ is
 
       HSM.State := State_Boot;
       HSM.Last_Fault_Code := Fault_None;
-      HSM.Transition_Count := HSM.Transition_Count + 1;
+      HSM.Transition_Count := @ + 1;
       Status := HSM_Ok;
    end Trigger_Reset;
 

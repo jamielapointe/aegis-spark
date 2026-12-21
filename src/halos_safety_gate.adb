@@ -4,6 +4,30 @@ package body Halos_Safety_Gate
   with SPARK_Mode => On
 is
 
+   function Is_Valid_Envelope (Env : Halos_Safety_Envelope) return Boolean
+   with
+     Global              => null,
+     --  SAFETY: Validates enum State and all constrained torque limits of untrusted C23 envelope.
+     Potentially_Invalid => Env,
+     Post                => Is_Valid_Envelope'Result = Env'Valid_Scalars
+   is
+   begin
+      if not Env.State'Valid then
+         return False;
+      end if;
+
+      for I in Dof_Index loop
+         if not Env.Max_Abs_Torque_Nm (I)'Valid then
+            return False;
+         end if;
+
+         pragma
+           Loop_Invariant (for all K in Dof_Index'First .. I => Env.Max_Abs_Torque_Nm (K)'Valid);
+      end loop;
+
+      return True;
+   end Is_Valid_Envelope;
+
    procedure Intercept_Joint_Cmd
      (Env             : in out Halos_Safety_Envelope;
       Cmd_In          : Halos_Joint_Cmd;
@@ -12,6 +36,12 @@ is
       Status          : out Halos_Status) is
    begin
       Safe_Torque_Out := [others => 0.0];
+
+      if not Is_Valid_Envelope (Env) then
+         Env := Scrubbed_Fault_Envelope;
+         Status := Halos_Err_Non_Finite_Input;
+         return;
+      end if;
 
       if Env.State /= State_Active then
          Status := Halos_Err_Not_Active;
@@ -96,6 +126,16 @@ is
    begin
       Safe_Torque_Out := [others => 0.0];
       Safe_Vel_Out := [others => 0.0];
+
+      if not Gate.Watchdog.State'Valid
+        or else not Gate.HSM.State'Valid
+        or else not Gate.HSM.Last_Fault_Code'Valid
+        or else not Halos_Kinematics.Is_Valid_Kinematic_State (Gate.Kinematics)
+      then
+         Gate := Scrubbed_Fault_Composed_Gate;
+         Status := Halos_HSM.HSM_Err_Invalid_Transition;
+         return;
+      end if;
 
       --  1. Evaluate windowed watchdog supervision
       Halos_Watchdog.Pet (Gate.Watchdog, Now_Ns, Wd_Status);

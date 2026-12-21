@@ -5,6 +5,7 @@ with System;
 package Aegis.HAL.Registers
   with
     SPARK_Mode     => On,
+    Always_Terminates,
     Abstract_State => Aperture_State,
     Initializes    => (Aperture_State, DR_Reg, SR_Reg, CR_Reg, BAUD_Reg, FBRD_Reg, LCR_H_Reg)
 is

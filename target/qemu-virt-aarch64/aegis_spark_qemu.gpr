@@ -1,9 +1,16 @@
 project Aegis_Spark_Qemu is
 
    Build_Root := external ("AEGIS_BUILD_ROOT", "");
+   Ada_Target := external ("AEGIS_ADA_TARGET", "aarch64-elf");
 
-   for Target use "aarch64-elf";
-   for Runtime ("Ada") use Project'Project_Dir & "rts";
+   case Ada_Target is
+      when "" =>
+         null;
+      when others =>
+         for Target use Ada_Target;
+         for Runtime ("Ada") use Project'Project_Dir & "rts";
+   end case;
+
    for Languages use ("Ada", "C", "Asm_Cpp");
 
    for Source_Dirs use
@@ -46,6 +53,28 @@ project Aegis_Spark_Qemu is
 
    for Main use ("aegis_spark_qemu.adb");
 
+   Ada_Arch_Switches := ();
+   C_Arch_Switches   := ();
+   case Ada_Target is
+      when "" =>
+         Ada_Arch_Switches := ();
+         C_Arch_Switches   := ();
+      when others =>
+         Ada_Arch_Switches :=
+           ("-fno-unwind-tables",
+            "-nostdinc",
+            "-nostdlib",
+            "-march=armv8-a",
+            "-mcpu=cortex-a72",
+            "-mlittle-endian",
+            "-mstrict-align");
+         C_Arch_Switches :=
+           ("-march=armv8-a",
+            "-mcpu=cortex-a72",
+            "-mlittle-endian",
+            "-mstrict-align");
+   end case;
+
    package Compiler is
       for Local_Configuration_Pragmas use Project'Project_Dir & "../../gnat.adc";
       for Default_Switches ("Ada") use
@@ -57,25 +86,25 @@ project Aegis_Spark_Qemu is
          "-gnatwa",
          "-gnatwe",
          "-gnatw.X",
+         "-gnatVa",
          "-gnato11",
-         "-Wframe-larger-than=4096",
-         "-fno-unwind-tables",
-         "-nostdinc",
-         "-nostdlib",
-         "-march=armv8-a",
-         "-mcpu=cortex-a72",
-         "-mlittle-endian",
-         "-mstrict-align");
+         "-gnaty3aAbBcefhiIklnOprStux",
+         "-gnatyM100",
+         "-fcallgraph-info=su,da",
+         "-fstack-usage",
+         "-Wstack-usage=4096",
+         "-gnatR2jms") &
+        Ada_Arch_Switches;
 
       for Default_Switches ("C") use
         ("-std=c23",
          "-O2",
+         "-Wall",
+         "-Wextra",
+         "-Wpedantic",
          "-ffunction-sections",
-         "-fdata-sections",
-         "-march=armv8-a",
-         "-mcpu=cortex-a72",
-         "-mlittle-endian",
-         "-mstrict-align");
+         "-fdata-sections") &
+        C_Arch_Switches;
 
       for Default_Switches ("Asm_Cpp") use
         ("-march=armv8-a",

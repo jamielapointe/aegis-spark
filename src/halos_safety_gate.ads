@@ -6,7 +6,7 @@ with Halos_HSM;        use Halos_HSM;
 with Halos_Kinematics; use Halos_Kinematics;
 
 package Halos_Safety_Gate
-  with SPARK_Mode => On
+  with SPARK_Mode => On, Always_Terminates
 is
    Halos_Dof_Count      : constant := 6;
    Halos_Max_Cmd_Age_Ns : constant Unsigned_64 := 5_000_000; --  5 ms watchdog
@@ -46,6 +46,8 @@ is
       Halos_Err_Non_Finite_Input      => 3,
       Halos_Err_Torque_Limit_Exceeded => 4);
 
+   --  SAFETY: Halos_Safety_State matches ISO C23 enum halos_safety_state : uint8_t (sizeof == 1),
+   --  enforced by compile-time static_assert in C23/C++23 ABI parity tests.
    pragma Warnings (Off, "the size of enums in C is implementation-defined");
    type Halos_Safety_State is (State_Init, State_Active, State_Fault_Estop)
    with Convention => C, Size => 8;
@@ -94,7 +96,17 @@ is
        Kinematics at 56 range 0 .. 1535;
      end record;
 
-   --  Erased Static Ghost predicates for Gold-level contracts (zero ____ghost_* symbols)
+   function Scrubbed_Fault_Envelope return Halos_Safety_Envelope
+   is ((Max_Abs_Torque_Nm => [others => 0.0],
+        State             => State_Fault_Estop,
+        Reserved_Pad      => [others => 0]));
+
+   function Scrubbed_Fault_Composed_Gate return Halos_Composed_Gate
+   is ((Watchdog   => Halos_Watchdog.Scrubbed_Fault_Device,
+        HSM        => Halos_HSM.Scrubbed_Fault_Hsm,
+        Kinematics => Halos_Kinematics.Scrubbed_Fault_Kinematic_State));
+
+   --  Erased Static Ghost predicates for Gold-level contracts (zero ___ghost_* symbols)
    function Is_Zero_Torque (T : Safe_Torque_Array) return Boolean
    is (for all I in Dof_Index => T (I) = 0.0)
    with Ghost => Static;
@@ -118,6 +130,23 @@ is
    is (for all I in Dof_Index => Actual (I) = Desired (I))
    with Ghost => Static;
 
+   function Watchdog_Pet_Ok
+     (WD : Halos_Watchdog.Halos_Watchdog_Device; Now_Ns : Unsigned_64) return Boolean
+   is (WD.State = WD_Armed
+       and then Now_Ns >= WD.Last_Pet_Ns
+       and then (Now_Ns - WD.Last_Pet_Ns) >= WD.Config.Min_Interval_Ns
+       and then (Now_Ns - WD.Last_Pet_Ns) <= WD.Config.Max_Interval_Ns)
+   with Ghost => Static;
+
+   --  SAFETY: Unsigned_64/Unsigned_8 timestamp and padding fields have no invalid modular bit
+   --  patterns; all enum and IEEE-754 float scalars are checked via 'Valid + Silver VCs.
+   pragma
+     Warnings
+       (GNATprove,
+        Off,
+        "*[potentially-invalid-read]*",
+        Reason => "Unsigned fields have no invalid bit patterns; Silver VCs prove all reads");
+
    --  Gold-proved safety command interceptor exported to C23 / C++23
    procedure Intercept_Joint_Cmd
      (Env             : in out Halos_Safety_Envelope;
@@ -129,23 +158,32 @@ is
      Export              => True,
      Convention          => C,
      External_Name       => "halos_spark_intercept_joint_cmd",
-     Potentially_Invalid => Cmd_In,
+     --  SAFETY: Untrusted C23 FFI envelope Env and command Cmd_In are validated via 'Valid.
+     Potentially_Invalid => (Env, Cmd_In),
      Global              => null,
      Always_Terminates,
+     Post                => Env'Valid_Scalars,
      Contract_Cases      =>
-       (Env.State /= State_Active
+       (not Env'Valid_Scalars
+        =>
+          Status = Halos_Err_Non_Finite_Input
+          and then Env = Scrubbed_Fault_Envelope
+          and then Is_Zero_Torque (Safe_Torque_Out),
+
+        Env'Valid_Scalars and then Env.State /= State_Active
         =>
           Status = Halos_Err_Not_Active
           and then Env = Env'Old
           and then Is_Zero_Torque (Safe_Torque_Out),
 
-        Env.State = State_Active and then not Cmd_In'Valid_Scalars
+        Env'Valid_Scalars and then Env.State = State_Active and then not Cmd_In'Valid_Scalars
         =>
           Status = Halos_Err_Non_Finite_Input
           and then Env = (Env'Old with delta State => State_Fault_Estop)
           and then Is_Zero_Torque (Safe_Torque_Out),
 
-        Env.State = State_Active
+        Env'Valid_Scalars
+        and then Env.State = State_Active
         and then Cmd_In'Valid_Scalars
         and then not Heartbeat_Is_Fresh (Cmd_In.Timestamp_Ns, Now_Ns)
         =>
@@ -153,7 +191,8 @@ is
           and then Env = (Env'Old with delta State => State_Fault_Estop)
           and then Is_Zero_Torque (Safe_Torque_Out),
 
-        Env.State = State_Active
+        Env'Valid_Scalars
+        and then Env.State = State_Active
         and then Cmd_In'Valid_Scalars
         and then Heartbeat_Is_Fresh (Cmd_In.Timestamp_Ns, Now_Ns)
         and then not Raw_Torques_Within_Envelope (Cmd_In.Desired_Torque_Nm, Env.Max_Abs_Torque_Nm)
@@ -162,7 +201,8 @@ is
           and then Env = (Env'Old with delta State => State_Fault_Estop)
           and then Is_Zero_Torque (Safe_Torque_Out),
 
-        Env.State = State_Active
+        Env'Valid_Scalars
+        and then Env.State = State_Active
         and then Cmd_In'Valid_Scalars
         and then Heartbeat_Is_Fresh (Cmd_In.Timestamp_Ns, Now_Ns)
         and then Raw_Torques_Within_Envelope (Cmd_In.Desired_Torque_Nm, Env.Max_Abs_Torque_Nm)
@@ -197,18 +237,70 @@ is
      Export              => True,
      Convention          => C,
      External_Name       => "halos_composed_gate_intercept_cmd",
-     Potentially_Invalid => Cmd_In,
+     --  SAFETY: Untrusted C23 FFI composed Gate and Cmd_In are validated via 'Valid.
+     Potentially_Invalid => (Gate, Cmd_In),
      Global              => null,
      Always_Terminates,
-     Post                =>
-       (if Status = HSM_Ok
-        then
-          Cmd_In'Valid_Scalars
-          and then Gate.HSM.State in State_Active | State_Degraded
+     Post                => Gate'Valid_Scalars,
+     Contract_Cases      =>
+       (not Gate'Valid_Scalars                                                              =>
+          Status = HSM_Err_Invalid_Transition
+          and then Gate = Scrubbed_Fault_Composed_Gate
+          and then Halos_Kinematics.Is_Zero_Torque (Safe_Torque_Out)
+          and then Halos_Kinematics.Is_Zero_Velocity (Safe_Vel_Out),
+
+        Gate'Valid_Scalars and then not Watchdog_Pet_Ok (Gate.Watchdog, Now_Ns)             =>
+          Status /= HSM_Ok
+          and then Gate.HSM.State = State_Fault_Estop
+          and then Gate.Kinematics.HSM.State = State_Fault_Estop
+          and then Gate.Kinematics.Limits = Gate'Old.Kinematics.Limits
+          and then Gate.Kinematics.Last_Cmd = Gate'Old.Kinematics.Last_Cmd
+          and then Halos_Kinematics.Is_Zero_Torque (Safe_Torque_Out)
+          and then Halos_Kinematics.Is_Zero_Velocity (Safe_Vel_Out),
+
+        Gate'Valid_Scalars
+        and then Watchdog_Pet_Ok (Gate.Watchdog, Now_Ns)
+        and then (Gate.HSM.State not in State_Active | State_Degraded)                      =>
+          Status = HSM_Err_Invalid_Transition
+          and then Gate.Watchdog.State = WD_Armed
+          and then Gate.HSM = Gate'Old.HSM
+          and then Gate.Kinematics.HSM = Gate'Old.HSM
+          and then Gate.Kinematics.Limits = Gate'Old.Kinematics.Limits
+          and then Gate.Kinematics.Last_Cmd = Gate'Old.Kinematics.Last_Cmd
+          and then Halos_Kinematics.Is_Zero_Torque (Safe_Torque_Out)
+          and then Halos_Kinematics.Is_Zero_Velocity (Safe_Vel_Out),
+
+        Gate'Valid_Scalars
+        and then Watchdog_Pet_Ok (Gate.Watchdog, Now_Ns)
+        and then (Gate.HSM.State in State_Active | State_Degraded)
+        and then (not Cmd_In'Valid_Scalars
+                  or else not Halos_Kinematics.Within_Kinematic_Envelope
+                                (Cmd_In, Gate.Kinematics.Last_Cmd, Gate.Kinematics.Limits)) =>
+          Status = HSM_Err_Invalid_Transition
+          and then Gate.Watchdog.State = WD_Armed
+          and then Gate.HSM.State = State_Fault_Estop
+          and then Gate.Kinematics.HSM.State = State_Fault_Estop
+          and then Gate.Kinematics.Limits = Gate'Old.Kinematics.Limits
+          and then Gate.Kinematics.Last_Cmd = Gate'Old.Kinematics.Last_Cmd
+          and then Halos_Kinematics.Is_Zero_Torque (Safe_Torque_Out)
+          and then Halos_Kinematics.Is_Zero_Velocity (Safe_Vel_Out),
+
+        Gate'Valid_Scalars
+        and then Watchdog_Pet_Ok (Gate.Watchdog, Now_Ns)
+        and then (Gate.HSM.State in State_Active | State_Degraded)
+        and then Cmd_In'Valid_Scalars
+        and then Halos_Kinematics.Within_Kinematic_Envelope
+                   (Cmd_In, Gate.Kinematics.Last_Cmd, Gate.Kinematics.Limits)               =>
+          Status = HSM_Ok
+          and then Gate.Watchdog.State = WD_Armed
+          and then (Gate.HSM.State in State_Active | State_Degraded)
+          and then Gate.HSM = Gate'Old.HSM
+          and then Gate.Kinematics.HSM = Gate'Old.HSM
+          and then Gate.Kinematics.Limits = Gate'Old.Kinematics.Limits
+          and then Gate.Kinematics.Last_Cmd = Cmd_In
           and then Halos_Kinematics.Matches_Torque (Safe_Torque_Out, Cmd_In.Torque_Nm)
-          and then Halos_Kinematics.Matches_Velocity (Safe_Vel_Out, Cmd_In.Velocity_Rad)
-        else
-          Halos_Kinematics.Is_Zero_Torque (Safe_Torque_Out)
-          and then Halos_Kinematics.Is_Zero_Velocity (Safe_Vel_Out));
+          and then Halos_Kinematics.Matches_Velocity (Safe_Vel_Out, Cmd_In.Velocity_Rad));
+
+   pragma Warnings (GNATprove, On, "*[potentially-invalid-read]*");
 
 end Halos_Safety_Gate;

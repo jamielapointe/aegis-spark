@@ -3,7 +3,7 @@ with Interfaces;   use Interfaces;
 with Interfaces.C; use Interfaces.C;
 
 package Halos_Mailbox
-  with SPARK_Mode => On
+  with SPARK_Mode => On, Always_Terminates
 is
    Mailbox_Capacity  : constant := 16;
    Mailbox_Slot_Size : constant := 128;
@@ -140,10 +140,14 @@ is
        Payload at 32 range 0 .. 767;
      end record;
 
-   type Padding_40 is array (1 .. 40) of Unsigned_8 with Convention => C;
-   type Padding_32 is array (1 .. 32) of Unsigned_8 with Convention => C;
-   type Padding_24 is array (1 .. 24) of Unsigned_8 with Convention => C;
-   type Padding_64 is array (1 .. 64) of Unsigned_8 with Convention => C;
+   type Padding_40 is array (1 .. 40) of Unsigned_8
+   with Convention => C, Size => 320, Component_Size => 8;
+   type Padding_32 is array (1 .. 32) of Unsigned_8
+   with Convention => C, Size => 256, Component_Size => 8;
+   type Padding_24 is array (1 .. 24) of Unsigned_8
+   with Convention => C, Size => 192, Component_Size => 8;
+   type Padding_64 is array (1 .. 64) of Unsigned_8
+   with Convention => C, Size => 512, Component_Size => 8;
 
    type Aegis_Mailbox_Config is record
       Magic      : Unsigned_64;
@@ -206,7 +210,8 @@ is
      end record;
 
    type Slot_Index is range 0 .. Mailbox_Capacity - 1;
-   type Slot_Array is array (Slot_Index) of Halos_Mailbox_Msg with Convention => C;
+   type Slot_Array is array (Slot_Index) of Halos_Mailbox_Msg
+   with Convention => C, Size => 16384, Component_Size => 1024;
 
    type Aegis_Mailbox_Channel is record
       Config        : Aegis_Mailbox_Config;
@@ -239,16 +244,22 @@ is
    with Ghost => Static;
 
    function Calculate_Crc32 (Payload : Halos_Trajectory_Payload) return Unsigned_32
-   with Global => null, Potentially_Invalid => Payload;
+   with
+     Global              => null,
+     --  SAFETY: Payload is hashed strictly as 32-bit modular words before IEEE-754 float access.
+     Potentially_Invalid => Payload;
 
    function Validate_Payload_Floats (Payload : Halos_Trajectory_Payload) return Boolean
    with
      Global              => null,
+     --  SAFETY: Every IEEE-754 C_float element in Payload is checked via 'Valid before comparisons.
      Potentially_Invalid => Payload,
      Post                =>
        Validate_Payload_Floats'Result
        = (Payload'Valid_Scalars and then Payload_Within_Domain (Payload));
 
+   --  SAFETY: Unsigned_64/Unsigned_32 header fields have no invalid modular bit patterns; Msg_Type
+   --  and Payload floats are checked via 'Valid and Validate_Payload_Floats before domain reads.
    pragma
      Warnings
        (GNATprove,
@@ -268,6 +279,7 @@ is
      Export              => True,
      Convention          => C,
      External_Name       => "halos_mailbox_validate_message",
+     --  SAFETY: Untrusted shared-memory SPSC slot Raw_Msg is validated field-by-field via 'Valid.
      Potentially_Invalid => Raw_Msg,
      Global              => null,
      Always_Terminates,

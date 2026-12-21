@@ -409,6 +409,8 @@ extern volatile uint32_t aegis_mock_uart0_dr;
 extern volatile uint32_t aegis_mock_uart0_sr;
 extern volatile uint32_t aegis_mock_uart0_cr;
 extern volatile uint32_t aegis_mock_uart0_baud;
+extern volatile uint32_t aegis_mock_uart0_fbrd;
+extern volatile uint32_t aegis_mock_uart0_lcr_h;
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 #ifdef __cplusplus

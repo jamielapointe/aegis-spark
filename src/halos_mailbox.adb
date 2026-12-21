@@ -1,4 +1,5 @@
 pragma Ada_2022;
+with Ada.Unchecked_Conversion;
 
 package body Halos_Mailbox
   with SPARK_Mode => On
@@ -7,20 +8,26 @@ is
    type U32_Words is array (1 .. 24) of Unsigned_32
    with Size => 768, Alignment => 4, Component_Size => 32;
 
-   --  SPARK_Mode => Off Rationale: Bitwise 32-bit word view over an untrusted Potentially_Invalid
-   --  96-byte trajectory payload prior to finiteness validation so CRC-32 executes without
-   --  loading unvalidated NaN/Inf bit patterns into IEEE-754 floating-point registers.
    function Extract_Payload_Words (Payload : Halos_Trajectory_Payload) return U32_Words
-   with Global => null, Potentially_Invalid => Payload;
+   with
+     Global              => null,
+     --  SAFETY: Bitwise 32-bit CRC word view extracts raw bytes without IEEE-754 float loads.
+     Potentially_Invalid => Payload;
 
+   --  SAFETY: SPARK_Mode => Off isolates bitwise 768-bit payload-to-word conversion prior to
+   --  IEEE-754 finiteness validation; U32_Words has zero invalid modular bit representations.
    function Extract_Payload_Words (Payload : Halos_Trajectory_Payload) return U32_Words
-   with SPARK_Mode => Off --  Bitwise CRC word view prior to IEEE-754 float finiteness validation
+   with SPARK_Mode => Off
    is
+      --  SAFETY: Suppress Validity_Check so NaN/Inf float bit patterns are hashed intact by CRC-32.
       pragma Suppress (Validity_Check);
-      Raw_Words : constant U32_Words
-      with Import, Address => Payload'Address;
+
+      --  SAFETY: Exact 768-bit (24 x 32-bit) value conversion from Halos_Trajectory_Payload to
+      --  unconstrained modular U32_Words without non-aliased formal parameter Address aliasing.
+      function To_U32_Words is new
+        Ada.Unchecked_Conversion (Source => Halos_Trajectory_Payload, Target => U32_Words);
    begin
-      return Raw_Words;
+      return To_U32_Words (Payload);
    end Extract_Payload_Words;
 
    function Calculate_Crc32 (Payload : Halos_Trajectory_Payload) return Unsigned_32 is
@@ -31,12 +38,12 @@ is
       for I in 1 .. 24 loop
          for B in Natural range 0 .. 3 loop
             Byte := Shift_Right (Words (I), B * 8) and 16#FF#;
-            Crc := Crc xor Byte;
+            Crc := @ xor Byte;
             for Bit in 1 .. 8 loop
                if (Crc and 1) /= 0 then
-                  Crc := Shift_Right (Crc, 1) xor 16#EDB8_8320#;
+                  Crc := Shift_Right (@, 1) xor 16#EDB8_8320#;
                else
-                  Crc := Shift_Right (Crc, 1);
+                  Crc := Shift_Right (@, 1);
                end if;
             end loop;
          end loop;

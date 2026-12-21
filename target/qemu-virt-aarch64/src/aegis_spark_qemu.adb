@@ -8,7 +8,8 @@ with Uart0_Mmio;
 procedure Aegis_Spark_Qemu with SPARK_Mode => On, No_Return, Program_Exit => True is
    procedure C_Qemu_Exit (Status : Interfaces.C.int)
    with
-     Import,
+     --  SAFETY: Bare-metal ARM64 semihosting SYS_EXIT routine (qemu_exit.c) exits QEMU cleanly.
+     Import        => True,
      Convention    => C,
      External_Name => "qemu_exit",
      No_Return,

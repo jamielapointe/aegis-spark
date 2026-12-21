@@ -9,7 +9,7 @@ with Aegis.HAL.Registers;
 --  untyped bitmasks, or unbounded spin loops.
 
 package Uart0_Mmio
-  with SPARK_Mode => On
+  with SPARK_Mode => On, Always_Terminates
 is
    --  Exact-width modular types for reserved hardware bitfields
    subtype UInt2 is Aegis.HAL.Registers.UInt2;

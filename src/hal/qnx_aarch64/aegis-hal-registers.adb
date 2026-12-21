@@ -3,13 +3,13 @@ with System;
 use type System.Address;
 with System.Storage_Elements; use System.Storage_Elements;
 
---  SPARK_Mode => Off Rationale: QNX Neutrino 8.0 (aarch64le) virtual device aperture manager
---  inspects runtime System.Address values returned by mmap_device_memory(..., 0x4000_1000) on
---  __QNX__ target silicon while maintaining deterministic RAM-backed registers for SIL & proof.
+--  SAFETY: QNX Neutrino 8.0 (aarch64le) virtual device aperture manager inspects runtime
+--  System.Address values returned by mmap_device_memory(..., 0x4000_1000) on __QNX__ silicon.
 
 package body Aegis.HAL.Registers
   with
-    SPARK_Mode    => Off, --  QNX Neutrino System.Address aperture validation for mmap_device_memory
+    --  SAFETY: System.Storage_Elements.To_Integer address validation requires SPARK_Mode => Off.
+    SPARK_Mode    => Off,
     Refined_State => (Aperture_State => (Bound_Aperture_Addr, Bound_Aperture_Len, Is_Mapped))
 is
    --  QNX <sys/mman.h> MAP_FAILED sentinel (-1 cast to Integer_Address)

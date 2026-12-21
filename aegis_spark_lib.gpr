@@ -7,6 +7,9 @@ project Aegis_Spark_Lib is
    type Target_Mode_Type is ("host_sim", "qemu_virt", "igx_thor", "qnx_aarch64");
    Aegis_Target_Mode : Target_Mode_Type := external ("AEGIS_TARGET_MODE", "host_sim");
 
+   type Sanitizer_Mode_Kind is ("none", "asan_ubsan", "tsan", "coverage");
+   Sanitizer_Mode : Sanitizer_Mode_Kind := external ("SANITIZER_MODE", "none");
+
    type Pic_Mode_Type is ("true", "false");
    Pic_Mode : Pic_Mode_Type := external ("AEGIS_PIC", "true");
 
@@ -73,13 +76,22 @@ project Aegis_Spark_Lib is
             "uart0_mmio.adb");
    end case;
 
-   for Object_Dir use Build_Root & "/obj/" & Build_Profile & "/lib";
+   for Object_Dir use
+     Build_Root
+     & "/obj/"
+     & Build_Profile
+     & "/"
+     & Aegis_Target_Mode
+     & "/"
+     & Sanitizer_Mode
+     & "/lib";
    for Create_Missing_Dirs use "True";
 
    for Library_Name use "aegis_spark";
    for Library_Kind use "static";
    for Library_Dir use Build_Root & "/lib";
    for Library_Ali_Dir use Build_Root & "/lib";
+   for Library_Standalone use "standard";
    for Library_Interface use
      ("Halos_Safety_Gate",
       "Halos_Watchdog",
@@ -123,6 +135,21 @@ project Aegis_Spark_Lib is
          Target_Switches := ("-fno-unwind-tables");
    end case;
 
+   Sanitizer_Switches := ();
+   case Sanitizer_Mode is
+      when "none" =>
+         Sanitizer_Switches := ();
+      when "asan_ubsan" =>
+         Sanitizer_Switches :=
+           ("-fsanitize=address,undefined",
+            "-fno-omit-frame-pointer",
+            "-fno-optimize-sibling-calls");
+      when "tsan" =>
+         Sanitizer_Switches := ("-fsanitize=thread", "-fno-omit-frame-pointer");
+      when "coverage" =>
+         Sanitizer_Switches := ("--coverage");
+   end case;
+
    package Compiler is
       for Local_Configuration_Pragmas use Aegis_Spark_Lib'Project_Dir & "gnat.adc";
       for Default_Switches ("Ada") use
@@ -135,14 +162,16 @@ project Aegis_Spark_Lib is
          "-gnatVa",
          "-gnato11",
          "-gnaty3aAbBcefhiIklnOprStux",
-         "-gnaty-d",
          "-gnatyM100",
          "-ffunction-sections",
          "-fdata-sections",
          "-fcallgraph-info=su,da",
-         "-Wframe-larger-than=4096") &
+         "-fstack-usage",
+         "-Wstack-usage=4096",
+         "-gnatR2jms") &
         Pic_Switches &
-        Target_Switches;
+        Target_Switches &
+        Sanitizer_Switches;
    end Compiler;
 
    package Prove is

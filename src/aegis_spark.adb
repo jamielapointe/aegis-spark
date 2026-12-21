@@ -3,8 +3,8 @@ with Halos_Logger;      use Halos_Logger;
 with Halos_Mailbox;
 use type Halos_Mailbox.Halos_Mailbox_Status;
 with Halos_Safety_Gate; use Halos_Safety_Gate;
-with Interfaces;        use Interfaces;
-with Interfaces.C;      use Interfaces.C;
+with Interfaces.C;
+use type Interfaces.C.C_float;
 with Uart0_Mmio;
 
 procedure Aegis_Spark with SPARK_Mode => On is
@@ -42,25 +42,7 @@ begin
    declare
       Timed_Out : Boolean;
    begin
-      Uart0_Mmio.Uart0_Putc (Byte => Character'Pos ('['), Timed_Out => Timed_Out);
-      if not Timed_Out then
-         Uart0_Mmio.Uart0_Putc (Byte => Character'Pos ('A'), Timed_Out => Timed_Out);
-      end if;
-      if not Timed_Out then
-         Uart0_Mmio.Uart0_Putc (Byte => Character'Pos ('E'), Timed_Out => Timed_Out);
-      end if;
-      if not Timed_Out then
-         Uart0_Mmio.Uart0_Putc (Byte => Character'Pos ('G'), Timed_Out => Timed_Out);
-      end if;
-      if not Timed_Out then
-         Uart0_Mmio.Uart0_Putc (Byte => Character'Pos ('I'), Timed_Out => Timed_Out);
-      end if;
-      if not Timed_Out then
-         Uart0_Mmio.Uart0_Putc (Byte => Character'Pos ('S'), Timed_Out => Timed_Out);
-      end if;
-      if not Timed_Out then
-         Uart0_Mmio.Uart0_Putc (Byte => Character'Pos (']'), Timed_Out => Timed_Out);
-      end if;
+      Uart0_Mmio.Uart0_Puts (Str => "[AEGIS]", Timed_Out => Timed_Out);
       if Timed_Out then
          return;
       end if;

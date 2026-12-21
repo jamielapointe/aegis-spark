@@ -4,7 +4,7 @@ with System;
 with System.Storage_Elements; use System.Storage_Elements;
 
 package Aegis.HAL.Registers
-  with SPARK_Mode => On
+  with SPARK_Mode => On, Always_Terminates
 is
    Uart0_Base_Addr : constant Integer_Address := 16#4000_1000#;
 
@@ -94,6 +94,8 @@ is
        Reserved at 0 range 8 .. 31;
      end record;
 
+   --  SAFETY: Disjoint 32-bit NVIDIA IGX Thor FSI UART0 MMIO register offsets at 0x4000_1000;
+   --  hardware peripheral aperture is unaliased by FSI lockstep RAM.
    pragma
      Warnings
        (GNATprove,
@@ -109,7 +111,8 @@ is
      Async_Readers    => True,
      Effective_Reads  => False,
      Effective_Writes => True,
-     Import,
+     --  SAFETY: Dedicated 32-bit IGX Thor FSI UART0 DR MMIO register at 0x4000_1000.
+     Import           => True,
      Address          => To_Address (Uart0_Base_Addr + Dr_Offset);
 
    SR_Reg : Uart_Status_Reg
@@ -120,7 +123,8 @@ is
      Async_Readers    => False,
      Effective_Reads  => False,
      Effective_Writes => False,
-     Import,
+     --  SAFETY: Dedicated 32-bit IGX Thor FSI UART0 SR MMIO register at 0x4000_1004.
+     Import           => True,
      Address          => To_Address (Uart0_Base_Addr + Sr_Offset);
 
    FR_Reg : Uart_Status_Reg renames SR_Reg;
@@ -133,7 +137,8 @@ is
      Async_Readers    => True,
      Effective_Reads  => False,
      Effective_Writes => True,
-     Import,
+     --  SAFETY: Dedicated 32-bit IGX Thor FSI UART0 CR MMIO register at 0x4000_1008.
+     Import           => True,
      Address          => To_Address (Uart0_Base_Addr + Cr_Offset);
 
    BAUD_Reg : Unsigned_32
@@ -144,7 +149,8 @@ is
      Async_Readers    => True,
      Effective_Reads  => False,
      Effective_Writes => True,
-     Import,
+     --  SAFETY: Dedicated 32-bit IGX Thor FSI UART0 BAUD MMIO register at 0x4000_100C.
+     Import           => True,
      Address          => To_Address (Uart0_Base_Addr + Baud_Offset);
 
    FBRD_Reg : Unsigned_32
@@ -155,7 +161,8 @@ is
      Async_Readers    => True,
      Effective_Reads  => False,
      Effective_Writes => True,
-     Import,
+     --  SAFETY: Dedicated 32-bit IGX Thor FSI UART0 FBRD MMIO register at 0x4000_1010.
+     Import           => True,
      Address          => To_Address (Uart0_Base_Addr + Fbrd_Offset);
 
    LCR_H_Reg : Uart_Line_Ctrl_Reg
@@ -166,7 +173,8 @@ is
      Async_Readers    => True,
      Effective_Reads  => False,
      Effective_Writes => True,
-     Import,
+     --  SAFETY: Dedicated 32-bit IGX Thor FSI UART0 LCR_H MMIO register at 0x4000_1014.
+     Import           => True,
      Address          => To_Address (Uart0_Base_Addr + Lcr_H_Offset);
 
    pragma Warnings (GNATprove, On, "[imprecise-address-specification]");

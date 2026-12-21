@@ -3,7 +3,7 @@ with Halos_Safety_Gate; use Halos_Safety_Gate;
 with Interfaces;        use Interfaces;
 
 package Halos_Logger
-  with SPARK_Mode => On
+  with SPARK_Mode => On, Always_Terminates
 is
    type Log_Step_Id is new Unsigned_32 range 1 .. 1_000;
 

@@ -4,7 +4,7 @@ with Interfaces.C; use Interfaces.C;
 with Halos_HSM;    use Halos_HSM;
 
 package Halos_Kinematics
-  with SPARK_Mode => On
+  with SPARK_Mode => On, Always_Terminates
 is
    Halos_Dof_Count : constant := 6;
    type Dof_Index is range 0 .. Halos_Dof_Count - 1;
@@ -91,6 +91,26 @@ is
        HSM at 176 range 0 .. 127;
      end record;
 
+   function Scrubbed_Fault_Kinematic_State return Halos_Kinematic_State
+   is ((Last_Cmd =>
+          (Timestamp_Ns => 0,
+           Position_Rad => [others => 0.0],
+           Velocity_Rad => [others => 0.0],
+           Torque_Nm    => [others => 0.0]),
+        Limits   =>
+          (Max_Abs_Position_Rad  => [others => 0.0],
+           Max_Abs_Velocity_Rad  => [others => 0.0],
+           Max_Abs_Torque_Nm     => [others => 0.0],
+           Max_Delta_Torque_Step => [others => 0.0]),
+        HSM      => Scrubbed_Fault_Hsm));
+
+   function Is_Valid_Kinematic_State (S : Halos_Kinematic_State) return Boolean
+   with
+     Global              => null,
+     --  SAFETY: Validates all enum and IEEE-754 float scalars of untrusted C23 state struct S.
+     Potentially_Invalid => S,
+     Post                => Is_Valid_Kinematic_State'Result = S'Valid_Scalars;
+
    function Is_Zero_Torque (T : Torque_Array) return Boolean
    is (for all I in Dof_Index => T (I) = 0.0)
    with Ghost => Static;
@@ -134,6 +154,15 @@ is
        and then State.HSM.Last_Fault_Code = Fault_None
        and then State.HSM.Transition_Count = 0;
 
+   --  SAFETY: Unsigned_64 Timestamp_Ns/Transition_Count fields have no invalid modular bit
+   --  patterns; all enum and IEEE-754 float scalars are checked via 'Valid + Silver VCs.
+   pragma
+     Warnings
+       (GNATprove,
+        Off,
+        "*[potentially-invalid-read]*",
+        Reason => "Unsigned fields have no invalid bit patterns; Silver VCs prove all reads");
+
    procedure Intercept_Kinematic_Cmd
      (State           : in out Halos_Kinematic_State;
       Cmd_In          : Halos_Kinematic_Cmd;
@@ -144,28 +173,69 @@ is
      Export              => True,
      Convention          => C,
      External_Name       => "halos_kinematics_intercept_cmd",
-     Potentially_Invalid => Cmd_In,
+     --  SAFETY: Untrusted C23 FFI supervisor State and command Cmd_In are validated via 'Valid.
+     Potentially_Invalid => (State, Cmd_In),
      Global              => null,
      Always_Terminates,
-     Post                =>
-       (State.Limits = State'Old.Limits)
-       and then (if Status = HSM_Ok
-                 then
-                   Cmd_In'Valid_Scalars
-                   and then State.HSM.State in State_Active | State_Degraded
-                   and then State'Old.HSM.State in State_Active | State_Degraded
-                   and then Within_Kinematic_Envelope (Cmd_In, State'Old.Last_Cmd, State.Limits)
-                   and then Matches_Torque (Safe_Torque_Out, Cmd_In.Torque_Nm)
-                   and then Matches_Velocity (Safe_Vel_Out, Cmd_In.Velocity_Rad)
-                   and then State.Last_Cmd = Cmd_In
-                 else
-                   Is_Zero_Torque (Safe_Torque_Out)
-                   and then Is_Zero_Velocity (Safe_Vel_Out)
-                   and then (if State'Old.HSM.State in State_Active | State_Degraded
-                             then
-                               State.HSM.State = State_Fault_Estop
-                               and then (if not Cmd_In'Valid_Scalars
-                                         then State.HSM.Last_Fault_Code = Fault_Non_Finite_Input)
-                             else State.HSM.State = State'Old.HSM.State));
+     Post                => State'Valid_Scalars,
+     Contract_Cases      =>
+       (not State'Valid_Scalars                                                             =>
+          Status = HSM_Err_Invalid_Transition
+          and then State = Scrubbed_Fault_Kinematic_State
+          and then Is_Zero_Torque (Safe_Torque_Out)
+          and then Is_Zero_Velocity (Safe_Vel_Out),
+
+        State'Valid_Scalars and then (State.HSM.State not in State_Active | State_Degraded) =>
+          Status = HSM_Err_Invalid_Transition
+          and then State = State'Old
+          and then Is_Zero_Torque (Safe_Torque_Out)
+          and then Is_Zero_Velocity (Safe_Vel_Out),
+
+        State'Valid_Scalars
+        and then (State.HSM.State in State_Active | State_Degraded)
+        and then not Cmd_In'Valid_Scalars                                                   =>
+          Status = HSM_Err_Invalid_Transition
+          and then State'Valid_Scalars
+          and then State.Limits = State'Old.Limits
+          and then State.Last_Cmd = State'Old.Last_Cmd
+          and then State.HSM
+                   = (State'Old.HSM
+                      with delta
+                        State            => State_Fault_Estop,
+                        Last_Fault_Code  => Fault_Non_Finite_Input,
+                        Transition_Count => State'Old.HSM.Transition_Count + 1)
+          and then Is_Zero_Torque (Safe_Torque_Out)
+          and then Is_Zero_Velocity (Safe_Vel_Out),
+
+        State'Valid_Scalars
+        and then (State.HSM.State in State_Active | State_Degraded)
+        and then Cmd_In'Valid_Scalars
+        and then not Within_Kinematic_Envelope (Cmd_In, State.Last_Cmd, State.Limits)       =>
+          Status = HSM_Err_Invalid_Transition
+          and then State'Valid_Scalars
+          and then State.Limits = State'Old.Limits
+          and then State.Last_Cmd = State'Old.Last_Cmd
+          and then State.HSM.State = State_Fault_Estop
+          and then (State.HSM.Last_Fault_Code
+                    in Fault_Kinematic_Position
+                     | Fault_Kinematic_Velocity
+                     | Fault_Kinematic_Torque
+                     | Fault_Kinematic_Jerk)
+          and then State.HSM.Transition_Count = State'Old.HSM.Transition_Count + 1
+          and then Is_Zero_Torque (Safe_Torque_Out)
+          and then Is_Zero_Velocity (Safe_Vel_Out),
+
+        State'Valid_Scalars
+        and then (State.HSM.State in State_Active | State_Degraded)
+        and then Cmd_In'Valid_Scalars
+        and then Within_Kinematic_Envelope (Cmd_In, State.Last_Cmd, State.Limits)           =>
+          Status = HSM_Ok
+          and then State.Limits = State'Old.Limits
+          and then State.HSM = State'Old.HSM
+          and then State.Last_Cmd = Cmd_In
+          and then Matches_Torque (Safe_Torque_Out, Cmd_In.Torque_Nm)
+          and then Matches_Velocity (Safe_Vel_Out, Cmd_In.Velocity_Rad));
+
+   pragma Warnings (GNATprove, On, "*[potentially-invalid-read]*");
 
 end Halos_Kinematics;

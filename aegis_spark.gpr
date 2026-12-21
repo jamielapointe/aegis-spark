@@ -6,8 +6,22 @@ project Aegis_Spark is
    Build_Profile : Build_Profile_Kind :=
      external ("AEGIS_SPARK_BUILD_PROFILE", "validation");
 
+   type Target_Mode_Type is ("host_sim", "qemu_virt", "igx_thor", "qnx_aarch64");
+   Aegis_Target_Mode : Target_Mode_Type := external ("AEGIS_TARGET_MODE", "host_sim");
+
+   type Sanitizer_Mode_Kind is ("none", "asan_ubsan", "tsan", "coverage");
+   Sanitizer_Mode : Sanitizer_Mode_Kind := external ("SANITIZER_MODE", "none");
+
    Build_Root := external ("AEGIS_BUILD_ROOT", Project'Project_Dir);
-   Obj_Dir    := Build_Root & "/obj/" & Build_Profile & "/demo";
+   Obj_Dir    :=
+     Build_Root
+     & "/obj/"
+     & Build_Profile
+     & "/"
+     & Aegis_Target_Mode
+     & "/"
+     & Sanitizer_Mode
+     & "/demo";
 
    for Languages use ("Ada", "C");
    for Source_Dirs use ("src/");
@@ -25,6 +39,21 @@ project Aegis_Spark is
          Profile_Switches := ("-Og", "-g");
    end case;
 
+   Sanitizer_Switches := ();
+   case Sanitizer_Mode is
+      when "none" =>
+         Sanitizer_Switches := ();
+      when "asan_ubsan" =>
+         Sanitizer_Switches :=
+           ("-fsanitize=address,undefined",
+            "-fno-omit-frame-pointer",
+            "-fno-optimize-sibling-calls");
+      when "tsan" =>
+         Sanitizer_Switches := ("-fsanitize=thread", "-fno-omit-frame-pointer");
+      when "coverage" =>
+         Sanitizer_Switches := ("--coverage");
+   end case;
+
    package Compiler is
       for Local_Configuration_Pragmas use Aegis_Spark'Project_Dir & "gnat.adc";
       for Default_Switches ("Ada") use
@@ -37,13 +66,15 @@ project Aegis_Spark is
          "-gnatVa",
          "-gnato11",
          "-gnaty3aAbBcefhiIklnOprStux",
-         "-gnaty-d",
          "-gnatyM100",
          "-ffunction-sections",
          "-fdata-sections",
          "-fcallgraph-info=su,da",
-         "-Wframe-larger-than=4096",
-         "-fPIC");
+         "-fstack-usage",
+         "-Wstack-usage=4096",
+         "-gnatR2jms",
+         "-fPIC") &
+        Sanitizer_Switches;
 
       for Default_Switches ("C") use
         ("-std=c23",
@@ -54,7 +85,8 @@ project Aegis_Spark is
          "-Wextra",
          "-Wpedantic",
          "-I" & Aegis_Spark'Project_Dir & "include",
-         "-I" & Aegis_Spark'Project_Dir & "src");
+         "-I" & Aegis_Spark'Project_Dir & "src") &
+        Sanitizer_Switches;
    end Compiler;
 
    package Binder is
@@ -62,7 +94,7 @@ project Aegis_Spark is
    end Binder;
 
    package Linker is
-      for Switches ("Ada") use (Obj_Dir & "/halos_c_logger.o");
+      for Switches ("Ada") use (Obj_Dir & "/halos_c_logger.o") & Sanitizer_Switches;
    end Linker;
 
    package Prove is

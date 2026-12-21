@@ -3,7 +3,7 @@ with Interfaces; use Interfaces;
 with System;
 
 package Aegis.HAL.Registers
-  with SPARK_Mode => On
+  with SPARK_Mode => On, Always_Terminates
 is
    type UInt2 is mod 2**2 with Size => 2;
    type UInt4 is mod 2**4 with Size => 4;

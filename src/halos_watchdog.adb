@@ -22,16 +22,23 @@ is
       Start_Ns : Unsigned_64;
       Status   : out Halos_Watchdog_Status) is
    begin
+      if not WD.State'Valid then
+         WD := Scrubbed_Fault_Device;
+         Status := WD_Err_Invalid_Config;
+         return;
+      end if;
+
       if not Valid_Config (Config) then
          Status := WD_Err_Invalid_Config;
          return;
       end if;
 
-      WD.Config := Config;
-      WD.Last_Pet_Ns := Start_Ns;
-      WD.Pet_Count := 0;
-      WD.State := WD_Armed;
-      WD.Reserved_Pad := 0;
+      WD :=
+        (Config       => Config,
+         Last_Pet_Ns  => Start_Ns,
+         Pet_Count    => 0,
+         State        => WD_Armed,
+         Reserved_Pad => 0);
       Status := WD_Ok;
    end Arm;
 
@@ -39,6 +46,12 @@ is
      (WD : in out Halos_Watchdog_Device; Now_Ns : Unsigned_64; Status : out Halos_Watchdog_Status)
    is
    begin
+      if not WD.State'Valid then
+         WD := Scrubbed_Fault_Device;
+         Status := WD_Err_Invalid_Config;
+         return;
+      end if;
+
       if WD.State /= WD_Armed then
          Status := WD_Err_Not_Armed;
          return;
@@ -65,7 +78,7 @@ is
       end;
 
       WD.Last_Pet_Ns := Now_Ns;
-      WD.Pet_Count := WD.Pet_Count + 1;
+      WD.Pet_Count := @ + 1;
       Status := WD_Ok;
    end Pet;
 
@@ -73,6 +86,12 @@ is
      (WD : in out Halos_Watchdog_Device; Now_Ns : Unsigned_64; Status : out Halos_Watchdog_Status)
    is
    begin
+      if not WD.State'Valid then
+         WD := Scrubbed_Fault_Device;
+         Status := WD_Err_Invalid_Config;
+         return;
+      end if;
+
       if WD.State /= WD_Armed then
          Status := WD_Err_Not_Armed;
          return;
@@ -99,6 +118,12 @@ is
       Now_Ns    : Unsigned_64;
       Status    : out Halos_Watchdog_Status) is
    begin
+      if not WD.State'Valid then
+         WD := Scrubbed_Fault_Device;
+         Status := WD_Err_Invalid_Config;
+         return;
+      end if;
+
       if Reset_Key /= Halos_Wd_Reset_Magic then
          Status := WD_Err_Invalid_Key;
          return;
