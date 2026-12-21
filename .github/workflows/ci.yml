@@ -87,6 +87,14 @@ jobs:
           version: "2.1.1"
           toolchain: "gnat_native gprbuild"
 
+      - name: Select macOS 27+ compatible GNAT FSF 16.2+ pre-release toolchain
+        if: runner.os == 'macOS'
+        run: |
+          MACOS_MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
+          if [ "$MACOS_MAJOR" -ge 27 ]; then
+            alr --non-interactive toolchain --select "gnat_native>=16.2.0-pre0" "gprbuild>=26.0.1"
+          fi
+
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
         with:
@@ -120,10 +128,11 @@ jobs:
           pixi run ada-format-check
           pixi run verify-stack
 
-      - name: Run CMake dev-debug & ci-debug (ASan/UBSan) workflows
+      - name: Run CMake dev-debug, ci-debug (Clang ASan/UBSan) & AUnit (GCC ASan/UBSan) workflows
         run: |
           pixi run cmake-workflow
           pixi run test-gtest-asan
+          pixi run test-aunit-asan
 
       - name: Run ThreadSanitizer (ci-tsan) workflow (Linux)
         if: runner.os == 'Linux'

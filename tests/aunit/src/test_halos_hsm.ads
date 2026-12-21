@@ -16,5 +16,6 @@ package Test_Halos_HSM is
    procedure Test_Fault_Estop_Latching (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Test_Illegal_Estop_Bypass (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Test_Authorized_Reset (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Test_Zero_Trust_Invalid_Enum_Ffi (T : in out AUnit.Test_Cases.Test_Case'Class);
 
 end Test_Halos_HSM;

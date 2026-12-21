@@ -19,6 +19,12 @@ set(AEGIS_SPARK_BUILD_ROOT "${CMAKE_BINARY_DIR}/spark")
 set(AEGIS_SPARK_LIB_ARCHIVE "${AEGIS_SPARK_BUILD_ROOT}/lib/libaegis_spark.a")
 set(AEGIS_SPARK_RUNTIME_LIBS "")
 
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(_aegis_spark_profile "development")
+else()
+    set(_aegis_spark_profile "release")
+endif()
+
 set(AEGIS_ADA_TARGET
     ""
     CACHE STRING
@@ -58,10 +64,12 @@ if(NOT CMAKE_CROSSCOMPILING AND Alire_FOUND AND AEGIS_TARGET_MODE STREQUAL "host
         COMMAND
             "${Alire_EXECUTABLE}" --non-interactive exec -- gprbuild -P aegis_spark_lib.gpr
             "-XAEGIS_BUILD_ROOT=${AEGIS_SPARK_BUILD_ROOT}"
+            "-XAEGIS_SPARK_BUILD_PROFILE=${_aegis_spark_profile}"
             "-XAEGIS_TARGET_MODE=${AEGIS_TARGET_MODE}"
         COMMAND
             "${Alire_EXECUTABLE}" --non-interactive exec -- gprbuild -P aegis_spark.gpr
             "-XAEGIS_BUILD_ROOT=${AEGIS_SPARK_BUILD_ROOT}"
+            "-XAEGIS_SPARK_BUILD_PROFILE=${_aegis_spark_profile}"
             "-XAEGIS_TARGET_MODE=${AEGIS_TARGET_MODE}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         DEPENDS
@@ -102,12 +110,14 @@ if(NOT CMAKE_CROSSCOMPILING AND Alire_FOUND AND AEGIS_TARGET_MODE STREQUAL "host
             COMMAND
                 "${Alire_EXECUTABLE}" --non-interactive exec -- gprbuild -P
                 tests/aunit/aegis_spark_tests.gpr "-XAEGIS_BUILD_ROOT=${AEGIS_SPARK_BUILD_ROOT}"
+                "-XAEGIS_SPARK_BUILD_PROFILE=${_aegis_spark_profile}"
                 "-XAEGIS_TARGET_MODE=${AEGIS_TARGET_MODE}"
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
             DEPENDS
                 "${AEGIS_SPARK_LIB_ARCHIVE}"
                 "${CMAKE_SOURCE_DIR}/tests/aunit/aegis_spark_tests.gpr"
                 "${CMAKE_SOURCE_DIR}/tests/aunit/gnat_test.adc"
+                "${CMAKE_SOURCE_DIR}/tests/aunit/gnat_test_validation.adc"
                 "${CMAKE_SOURCE_DIR}/src/halos_c_logger.c"
                 "${CMAKE_SOURCE_DIR}/src/halos_c_logger.h"
                 ${AEGIS_SPARK_AUNIT_SOURCES}
@@ -270,6 +280,7 @@ elseif(
                     "PATH=${_cross_toolchain_bin_dir}:${_gprbuild_dir}:$ENV{PATH}"
                     "${_cross_gprbuild_bin}" -P "${CMAKE_SOURCE_DIR}/aegis_spark_lib.gpr"
                     "-XAEGIS_BUILD_ROOT=${AEGIS_SPARK_BUILD_ROOT}"
+                    "-XAEGIS_SPARK_BUILD_PROFILE=${_aegis_spark_profile}"
                     "-XAEGIS_ADA_TARGET=${AEGIS_ADA_TARGET}" "-XAEGIS_ADA_RTS=${AEGIS_ADA_RTS}"
                     "-XAEGIS_TARGET_MODE=${AEGIS_TARGET_MODE}" "-XAEGIS_PIC=true"
                 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
@@ -302,8 +313,9 @@ elseif(
                     "${CMAKE_COMMAND}" -E env
                     "PATH=${_cross_toolchain_bin_dir}:${_gprbuild_dir}:$ENV{PATH}"
                     "${_cross_gprbuild_bin}" -P "${CMAKE_SOURCE_DIR}/aegis_spark_lib.gpr"
-                    "-XAEGIS_BUILD_ROOT=${AEGIS_SPARK_BUILD_ROOT}" "-XAEGIS_ADA_TARGET=aarch64-elf"
-                    "-XAEGIS_ADA_RTS=${AEGIS_SPARK_BUILD_ROOT}/rts"
+                    "-XAEGIS_BUILD_ROOT=${AEGIS_SPARK_BUILD_ROOT}"
+                    "-XAEGIS_SPARK_BUILD_PROFILE=${_aegis_spark_profile}"
+                    "-XAEGIS_ADA_TARGET=aarch64-elf" "-XAEGIS_ADA_RTS=${AEGIS_SPARK_BUILD_ROOT}/rts"
                     "-XAEGIS_TARGET_MODE=${AEGIS_TARGET_MODE}" "-XAEGIS_PIC=true"
                 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
                 DEPENDS
@@ -338,8 +350,9 @@ elseif(
                 COMMAND
                     "${Alire_EXECUTABLE}" --non-interactive exec -- gprbuild -P
                     "${CMAKE_SOURCE_DIR}/aegis_spark_lib.gpr"
-                    "-XAEGIS_BUILD_ROOT=${AEGIS_SPARK_BUILD_ROOT}" "-XAEGIS_ADA_TARGET=aarch64-elf"
-                    "-XAEGIS_ADA_RTS=${AEGIS_SPARK_BUILD_ROOT}/rts"
+                    "-XAEGIS_BUILD_ROOT=${AEGIS_SPARK_BUILD_ROOT}"
+                    "-XAEGIS_SPARK_BUILD_PROFILE=${_aegis_spark_profile}"
+                    "-XAEGIS_ADA_TARGET=aarch64-elf" "-XAEGIS_ADA_RTS=${AEGIS_SPARK_BUILD_ROOT}/rts"
                     "-XAEGIS_TARGET_MODE=${AEGIS_TARGET_MODE}" "-XAEGIS_PIC=true"
                 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/target/qemu-virt-aarch64"
                 DEPENDS

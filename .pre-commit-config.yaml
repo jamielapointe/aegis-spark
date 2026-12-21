@@ -94,7 +94,7 @@ repos:
         name: Check SPARK Ada 2022 formatting (gnatformat)
         entry: pixi run ada-format-check
         language: system
-        files: '^(src/.*\.(ads|adb)|aegis_spark.*\.gpr)$'
+        files: '^((src|tests/aunit/src|target/qemu-virt-aarch64/src)/.*\.(ads|adb)|.*\.gpr)$'
         pass_filenames: false
         require_serial: true
 
@@ -145,7 +145,7 @@ repos:
         name: Alire SPARK Ada 2022 Validation Build & Proof
         entry: pixi run prove
         language: system
-        files: '^(src/.*\.(ads|adb|c|h)|include/.*\.h|aegis_spark.*\.gpr|gnat\.adc|alire\.toml)$'
+        files: '^((src|target/qemu-virt-aarch64/src)/.*\.(ads|adb|c|h)|include/.*\.h|(aegis_spark.*|target/qemu-virt-aarch64/aegis_spark_qemu)\.gpr|gnat\.adc|(target/qemu-virt-aarch64/)?alire\.toml)$'
         pass_filenames: false
         require_serial: true
 
@@ -153,7 +153,7 @@ repos:
         name: Verify SPARK Ada 2022 Contracts, SARIF & Ghost Stripping
         entry: pixi run verify-spark
         language: system
-        files: '^(src/.*\.(ads|adb)|aegis_spark.*\.gpr|gnat\.adc|scripts/ci/verify_spark_contracts\.py)$'
+        files: '^((src|tests/aunit/src|target/qemu-virt-aarch64/src)/.*\.(ads|adb)|.*\.(gpr|adc)|scripts/ci/verify_spark_contracts\.py)$'
         pass_filenames: false
         require_serial: true
 

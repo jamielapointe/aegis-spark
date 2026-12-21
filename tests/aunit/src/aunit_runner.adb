@@ -11,6 +11,7 @@ procedure Aunit_Runner is
    Reporter : AUnit.Reporter.Text.Text_Reporter;
    Status   : AUnit.Status;
 begin
+   Reporter.Set_Use_ANSI_Colors (False);
    Status := Run (Reporter);
    if Status /= AUnit.Success then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);

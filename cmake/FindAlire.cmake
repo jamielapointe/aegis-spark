@@ -32,7 +32,10 @@ find_program(
     DOC "Alire package manager for Ada 2022 and SPARK"
 )
 
-block(SCOPE_FOR VARIABLES POLICIES DIAGNOSTICS PROPAGATE Alire_FOUND ALIRE_FOUND Alire_VERSION)
+block(
+    SCOPE_FOR VARIABLES POLICIES DIAGNOSTICS
+    PROPAGATE Alire_FOUND ALIRE_FOUND Alire_VERSION Alire_GNAT_RUNTIME_LIBRARY
+)
     if(Alire_EXECUTABLE)
         execute_process(
             COMMAND "${Alire_EXECUTABLE}" --version
@@ -68,6 +71,13 @@ block(SCOPE_FOR VARIABLES POLICIES DIAGNOSTICS PROPAGATE Alire_FOUND ALIRE_FOUND
                 endif()
 
                 if(_alire_adalib_dir)
+                    if(Alire_GNAT_RUNTIME_LIBRARY)
+                        cmake_path(GET Alire_GNAT_RUNTIME_LIBRARY PARENT_PATH _cached_adalib_dir)
+                        if(NOT _cached_adalib_dir STREQUAL "${_alire_adalib_dir}")
+                            unset(Alire_GNAT_RUNTIME_LIBRARY)
+                            unset(Alire_GNAT_RUNTIME_LIBRARY CACHE)
+                        endif()
+                    endif()
                     find_library(
                         Alire_GNAT_RUNTIME_LIBRARY
                         NAMES libgnat_pic.a libgnat.a gnat

@@ -1,0 +1,14 @@
+--  tests/aunit/gnat_test_validation.adc
+--  Validation configuration pragmas for AUnit test harness (/ada-pro Tier-1).
+--  Enforces ISO Ada 2022, out-of-range scalar poison initialization (Initialize_Scalars),
+--  runtime Pre/Assert/Type_Invariant/Default_Initial_Condition checks (-gnata -gnateE),
+--  Static-Ghost-compatible Post/Contract_Cases/Ghost => Ignore, and Bignums overflow (-gnato13).
+pragma Ada_2022;
+pragma Initialize_Scalars;
+pragma Assertion_Policy (Check);
+pragma Assertion_Policy
+  (Post           => Ignore,
+   Contract_Cases => Ignore,
+   Loop_Invariant => Ignore,
+   Ghost          => Ignore);
+pragma Overflow_Mode (General => Strict, Assertions => Eliminated);
