@@ -104,7 +104,10 @@ jobs:
 
       - name: Install QEMU system emulator (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-arm ipxe-qemu
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure*
+          sudo apt-get update || true
+          sudo apt-get install -y --no-install-recommends qemu-system-arm ipxe-qemu
 
       - name: Install QEMU system emulator (macOS)
         if: runner.os == 'macOS'
@@ -167,7 +170,10 @@ jobs:
             ccache-cross-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Linux aarch64 cross-toolchain sysroot & QEMU user emulator
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure*
+          sudo apt-get update || true
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user
 
       - name: Verify dev-release build & staged CPS / SPDX 3.0.1 SBOM packaging
         run: |
