@@ -190,7 +190,7 @@ jobs:
 
       - name: Cross-compile & execute Linux aarch64 CTest under qemu-aarch64
         run: |
-          (cd target/qemu-virt-aarch64 && alr --non-interactive printenv >/dev/null)
+          (cd target/qemu-virt-aarch64 && alr --non-interactive build --stop-after=post-fetch)
           pixi run check-cross-linux-aarch64
           pixi run llvm-readobj -h build/cross-linux-aarch64/lib/libhalos_mailbox.a | grep -q "Machine: EM_AARCH64"
           test -f build/cross-linux-aarch64/bin/aegis_spark_cross_smoke

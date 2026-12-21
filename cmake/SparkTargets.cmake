@@ -54,6 +54,7 @@ if(NOT CMAKE_CROSSCOMPILING AND Alire_FOUND AND AEGIS_TARGET_MODE STREQUAL "host
         COMMAND
             "${CMAKE_COMMAND}" -E make_directory "${AEGIS_SPARK_BUILD_ROOT}/lib"
             "${AEGIS_SPARK_BUILD_ROOT}/bin"
+        COMMAND "${Alire_EXECUTABLE}" --non-interactive build --stop-after=post-fetch
         COMMAND
             "${Alire_EXECUTABLE}" --non-interactive exec -- gprbuild -P aegis_spark_lib.gpr
             "-XAEGIS_BUILD_ROOT=${AEGIS_SPARK_BUILD_ROOT}"
@@ -249,9 +250,10 @@ elseif(
 
         if(Alire_FOUND)
             set(_ensure_alire_cfg_cmd
-                sh
-                -c
-                "test -f \"${CMAKE_SOURCE_DIR}/config/aegis_spark_config.gpr\" || \"${Alire_EXECUTABLE}\" --non-interactive printenv >/dev/null"
+                "${Alire_EXECUTABLE}"
+                --non-interactive
+                build
+                --stop-after=post-fetch
             )
         else()
             set(_ensure_alire_cfg_cmd "${CMAKE_COMMAND}" -E true)

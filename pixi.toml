@@ -89,7 +89,7 @@ pre-commit = "bash -c 'if [ $# -eq 0 ]; then exec prek run --all-files --show-di
 # --- SPARK Ada 2022 & Bare-Metal Build / Proof ---
 build = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation"
 build-release = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --release"
-build-qemu = "export PATH=\"$PATH:$HOME/.local/bin\" && cd target/qemu-virt-aarch64 && alr --non-interactive exec -- gprbuild -P rts/rts.gpr && alr --non-interactive build"
+build-qemu = "export PATH=\"$PATH:$HOME/.local/bin\" && cd target/qemu-virt-aarch64 && alr --non-interactive build --stop-after=post-fetch && alr --non-interactive exec -- gprbuild -P rts/rts.gpr && alr --non-interactive build"
 prove = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation && alr --non-interactive gnatprove --level=2 -j0"
 prove-ci = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation && alr --non-interactive gnatprove --level=4 --prover=cvc5,z3,altergo --checks-as-errors=on --proof-warnings=on --warnings=error --report=all -j0"
 clean = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive clean && alr --non-interactive gnatprove --clean"
@@ -105,7 +105,7 @@ check-wheel = "python -c 'import pathlib, shutil, subprocess, sys, tempfile, zip
 
 # --- Verification Suites & Simulation Demo ---
 test-ada = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation && ./bin/aegis_spark"
-test-aunit = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive exec -- gprbuild -P tests/aunit/aegis_spark_tests.gpr -XAEGIS_TARGET_MODE=host_sim && ./bin/aunit_runner"
+test-aunit = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --stop-after=post-fetch && alr --non-interactive exec -- gprbuild -P tests/aunit/aegis_spark_tests.gpr -XAEGIS_TARGET_MODE=host_sim && ./bin/aunit_runner"
 test-gtest = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --preset dev-debug && cmake --build --preset dev-debug --target aegis_spark_gtest && ctest --preset dev-debug -L '^gtest$' --output-on-failure"
 test-gtest-asan = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --workflow --preset ci-debug"
 test-tsan = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --workflow --preset ci-tsan"

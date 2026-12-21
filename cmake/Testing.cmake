@@ -276,6 +276,7 @@ if((AEGIS_ENABLE_QEMU_PIL OR AEGIS_TARGET_MODE STREQUAL "qemu_virt") AND Alire_F
     add_custom_command(
         OUTPUT "${AEGIS_SPARK_QEMU_ELF}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${AEGIS_SPARK_QEMU_BUILD_ROOT}/bin"
+        COMMAND "${Alire_EXECUTABLE}" --non-interactive build --stop-after=post-fetch
         COMMAND
             "${Alire_EXECUTABLE}" --non-interactive exec -- gprbuild -P rts/rts.gpr
             "-XAEGIS_BUILD_ROOT=${AEGIS_SPARK_QEMU_BUILD_ROOT}"
