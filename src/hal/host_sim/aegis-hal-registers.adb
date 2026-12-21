@@ -1,7 +1,7 @@
 pragma Ada_2022;
 
 package body Aegis.HAL.Registers
-   with SPARK_Mode => On
+  with SPARK_Mode => On
 is
 
    procedure Host_Sim_Set_Status (Status : Uart_Status_Reg) is
@@ -30,11 +30,7 @@ is
    begin
       DR_Reg := (Data => 0, Reserved => 0);
       SR_Reg :=
-        (Tx_Empty => True,
-         Rx_Full  => False,
-         Busy     => False,
-         Err_Ovr  => False,
-         Reserved => 0);
+        (Tx_Empty => True, Rx_Full => False, Busy => False, Err_Ovr => False, Reserved => 0);
       CR_Reg :=
         (Enable     => False,
          Tx_En      => False,
@@ -43,6 +39,16 @@ is
          Loopback   => False,
          Reserved_2 => 0);
       BAUD_Reg := 0;
+      FBRD_Reg := 0;
+      LCR_H_Reg :=
+        (Brk      => False,
+         Pen      => False,
+         Eps      => False,
+         Stp2     => False,
+         Fen      => False,
+         Wlen     => 0,
+         Sps      => False,
+         Reserved => 0);
    end Host_Sim_Reset;
 
 end Aegis.HAL.Registers;

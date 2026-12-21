@@ -12,9 +12,11 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 SOURCE_DIRS: tuple[Path, ...] = (
+    Path("include"),
     Path("src"),
     Path("target/qemu-virt-aarch64/src"),
     Path("tests/gtest"),
+    Path("benchmarks"),
 )
 SOURCE_SUFFIXES: frozenset[str] = frozenset({".c", ".cc", ".cpp", ".h", ".hpp"})
 
@@ -51,7 +53,7 @@ def find_clang_format() -> str | None:
 
 
 def collect_c_files(root: Path) -> list[Path]:
-    """Collect all C/C++ source and header files across src/, bare-metal target, and GTest.
+    """Collect C/C++ sources and headers across include/, src/, target/, tests/gtest/, and benchmarks/.
 
     Args:
         root: Repository root directory.

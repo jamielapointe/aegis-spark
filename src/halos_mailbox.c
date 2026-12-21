@@ -1,15 +1,30 @@
-#include "halos_mailbox.h"
+#include "aegis_spark/halos_mailbox.h"
 
 #include <stdatomic.h>
-#include <stdckdint.h>  // IWYU pragma: keep
 #include <stddef.h>
 #include <stdint.h>
 
-static constexpr uint64_t AEGIS_MAILBOX_MAX_AGE_NS = 5'000'000ULL;
+#if !(defined(AEGIS_HAS_SPARK_KERNEL) && AEGIS_HAS_SPARK_KERNEL)
+#if __has_include(<math.h>)
+#include <math.h>
+#define AEGIS_ISFINITE(val) isfinite(val)
+#define AEGIS_FABSF(val) fabsf(val)
+#else
+#define AEGIS_ISFINITE(val) __builtin_isfinite(val)
+#define AEGIS_FABSF(val) __builtin_fabsf(val)
+#endif
 
-// Static Host SIL simulation channel instance (64-byte cache line aligned)
+#include "aegis_spark/detail/abi_macros.h"
+
+static constexpr float AEGIS_MBX_MAX_ABS_POS_RAD = 6.283185307F;
+static constexpr float AEGIS_MBX_MAX_ABS_VEL_RAD_S = 50.0F;
+static constexpr float AEGIS_MBX_MAX_ABS_TORQUE_NM = 500.0F;
+static constexpr float AEGIS_MBX_MAX_ABS_ACCEL_RAD_S2 = 500.0F;
+#endif
+
+// Static Host SIL simulation channel instance (128-byte cache-line aligned)
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
-alignas(64) struct aegis_mailbox_channel aegis_sim_mailbox = {};
+alignas(128) struct aegis_mailbox_channel aegis_sim_mailbox = {};
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 uint32_t aegis_mailbox_crc32(const struct halos_trajectory_payload* payload) {
@@ -17,7 +32,7 @@ uint32_t aegis_mailbox_crc32(const struct halos_trajectory_payload* payload) {
     return 0U;
   }
 
-  const uint8_t* bytes = (const uint8_t*)payload;
+  const uint8_t* const bytes = (const uint8_t*)payload;
   uint32_t crc = 0xFFFFFFFFU;
 
   for (size_t i = 0U; i < sizeof(struct halos_trajectory_payload); ++i) {
@@ -34,51 +49,87 @@ uint32_t aegis_mailbox_crc32(const struct halos_trajectory_payload* payload) {
   return crc ^ 0xFFFFFFFFU;
 }
 
+#if !(defined(AEGIS_HAS_SPARK_KERNEL) && AEGIS_HAS_SPARK_KERNEL)
+[[nodiscard]] static bool scalar_in_bound_c23(float val, float max_abs) {
+  return AEGIS_ISFINITE(val) && AEGIS_FABSF(val) <= max_abs;
+}
+
+[[nodiscard]] static bool validate_payload_floats_c23(
+    const struct halos_trajectory_payload* payload) {
+  for (size_t i = 0U; i < HALOS_DOF_COUNT; ++i) {
+    if (!scalar_in_bound_c23(payload->position_rad[i],
+                             AEGIS_MBX_MAX_ABS_POS_RAD) ||
+        !scalar_in_bound_c23(payload->velocity_rad_s[i],
+                             AEGIS_MBX_MAX_ABS_VEL_RAD_S) ||
+        !scalar_in_bound_c23(payload->torque_nm[i],
+                             AEGIS_MBX_MAX_ABS_TORQUE_NM) ||
+        !scalar_in_bound_c23(payload->acceleration_rad_s2[i],
+                             AEGIS_MBX_MAX_ABS_ACCEL_RAD_S2)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+[[nodiscard]] static enum halos_mailbox_status
+aegis_mailbox_validate_message_c23(uint64_t magic, uint32_t version,
+                                   uint64_t expected_seq, uint64_t now_ns,
+                                   const struct halos_mailbox_msg* raw_msg) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
+  if (magic != AEGIS_MAILBOX_MAGIC) {
+    return HALOS_MBX_ERR_CORRUPT_MAGIC;
+  }
+  if (version != AEGIS_MAILBOX_VERSION) {
+    return HALOS_MBX_ERR_VERSION_MISMATCH;
+  }
+  if (raw_msg->header.sequence_id != expected_seq) {
+    return HALOS_MBX_ERR_SEQ_GAP;
+  }
+  if (raw_msg->header.msg_type == HALOS_MSG_NONE ||
+      raw_msg->header.msg_type > HALOS_MSG_EMERGENCY_STOP) {
+    return HALOS_MBX_ERR_INVALID_MSG_TYPE;
+  }
+  if ((raw_msg->header.flags & (uint32_t)HALOS_MBX_FLAG_VALID) == 0U) {
+    return HALOS_MBX_ERR_INVALID_PAYLOAD;
+  }
+  if (raw_msg->header.crc32 != aegis_mailbox_crc32(&raw_msg->payload)) {
+    return HALOS_MBX_ERR_CRC_MISMATCH;
+  }
+  uint64_t age_ns = 0ULL;
+  if (aegis_ckd_sub_u64(&age_ns, now_ns, raw_msg->header.timestamp_ns) ||
+      age_ns > AEGIS_MAILBOX_MAX_AGE_NS) {
+    return HALOS_MBX_ERR_STALE_TIMESTAMP;
+  }
+  if (!validate_payload_floats_c23(&raw_msg->payload)) {
+    return HALOS_MBX_ERR_INVALID_PAYLOAD;
+  }
+  return HALOS_MBX_OK;
+}
+#endif
+
 enum halos_mailbox_status aegis_mailbox_init(struct aegis_mailbox_channel* chan,
                                              uint32_t channel_id) {
   if (chan == nullptr) {
     return HALOS_MBX_ERR_NULL_PTR;
   }
 
-  if (((uintptr_t)chan % 64U) != 0U) {
+  if (((uintptr_t)chan % AEGIS_CACHE_LINE_BYTES) != 0U) {
     return HALOS_MBX_ERR_UNALIGNED;
   }
 
-  chan->config = (struct aegis_mailbox_config){
-      .magic = AEGIS_MAILBOX_MAGIC,
-      .version = AEGIS_MAILBOX_VERSION,
-      .capacity = AEGIS_MAILBOX_CAPACITY,
-      .slot_size = AEGIS_MAILBOX_SLOT_SIZE,
-      .channel_id = channel_id,
+  *chan = (struct aegis_mailbox_channel){
+      .config =
+          {
+              .magic = AEGIS_MAILBOX_MAGIC,
+              .version = AEGIS_MAILBOX_VERSION,
+              .capacity = AEGIS_MAILBOX_CAPACITY,
+              .slot_size = AEGIS_MAILBOX_SLOT_SIZE,
+              .channel_id = channel_id,
+          },
   };
-  for (size_t i = 0U; i < 40U; ++i) {
-    chan->config.reserved[i] = 0U;
-  }
-
-  atomic_init(&chan->producer.tail, 0U);
-  chan->producer.cached_head = 0U;
-  chan->producer.push_count = 0U;
-  chan->producer.full_drops = 0U;
-  for (size_t i = 0U; i < 32U; ++i) {
-    chan->producer.reserved[i] = 0U;
-  }
-
-  atomic_init(&chan->consumer.head, 0U);
-  chan->consumer.cached_tail = 0U;
-  chan->consumer.pop_count = 0U;
-  chan->consumer.crc_errors = 0U;
-  chan->consumer.seq_gaps = 0U;
-  for (size_t i = 0U; i < 24U; ++i) {
-    chan->consumer.reserved[i] = 0U;
-  }
-
-  for (size_t i = 0U; i < 64U; ++i) {
-    chan->reserved_line[i] = 0U;
-  }
-
-  for (size_t i = 0U; i < AEGIS_MAILBOX_CAPACITY; ++i) {
-    chan->slots[i] = (struct halos_mailbox_msg){};
-  }
+  atomic_store_explicit(&chan->producer.tail, 0ULL, memory_order_relaxed);
+  atomic_store_explicit(&chan->consumer.head, 0ULL, memory_order_relaxed);
 
   return HALOS_MBX_OK;
 }
@@ -105,7 +156,7 @@ enum halos_mailbox_status aegis_mailbox_try_push(
     return HALOS_MBX_ERR_INVALID_MSG_TYPE;
   }
 
-  uint64_t tail =
+  const uint64_t tail =
       atomic_load_explicit(&chan->producer.tail, memory_order_relaxed);
   uint64_t cached_head = chan->producer.cached_head;
 
@@ -119,8 +170,9 @@ enum halos_mailbox_status aegis_mailbox_try_push(
     }
   }
 
-  uint32_t slot_idx = (uint32_t)(tail & (AEGIS_MAILBOX_CAPACITY - 1U));
-  struct halos_mailbox_msg* slot = &chan->slots[slot_idx];
+  const uint32_t slot_idx =
+      (uint32_t)(tail & (uint64_t)(AEGIS_MAILBOX_CAPACITY - 1U));
+  struct halos_mailbox_msg* const slot = &chan->slots[slot_idx];
 
   slot->payload = *payload;
   slot->header.sequence_id = tail;
@@ -130,7 +182,8 @@ enum halos_mailbox_status aegis_mailbox_try_push(
   slot->header.crc32 = aegis_mailbox_crc32(payload);
   slot->header.reserved = 0U;
 
-  atomic_store_explicit(&chan->producer.tail, tail + 1U, memory_order_release);
+  atomic_store_explicit(&chan->producer.tail, tail + 1ULL,
+                        memory_order_release);
   chan->producer.push_count++;
 
   return HALOS_MBX_OK;
@@ -151,7 +204,7 @@ enum halos_mailbox_status aegis_mailbox_try_pop(
     return HALOS_MBX_ERR_VERSION_MISMATCH;
   }
 
-  uint64_t head =
+  const uint64_t head =
       atomic_load_explicit(&chan->consumer.head, memory_order_relaxed);
   uint64_t cached_tail = chan->consumer.cached_tail;
 
@@ -164,32 +217,30 @@ enum halos_mailbox_status aegis_mailbox_try_pop(
     }
   }
 
-  uint32_t slot_idx = (uint32_t)(head & (AEGIS_MAILBOX_CAPACITY - 1U));
-  const struct halos_mailbox_msg* slot = &chan->slots[slot_idx];
-  *msg_out = *slot;
+  const uint32_t slot_idx =
+      (uint32_t)(head & (uint64_t)(AEGIS_MAILBOX_CAPACITY - 1U));
+  *msg_out = chan->slots[slot_idx];
 
-  if (msg_out->header.sequence_id != head) {
-    chan->consumer.seq_gaps++;
-    return HALOS_MBX_ERR_SEQ_GAP;
+  enum halos_mailbox_status val_status = HALOS_MBX_ERR_INVALID_PAYLOAD;
+#if defined(AEGIS_HAS_SPARK_KERNEL) && AEGIS_HAS_SPARK_KERNEL
+  halos_mailbox_validate_message(chan->config.magic, chan->config.version, head,
+                                 now_ns, msg_out, &val_status);
+#else
+  val_status = aegis_mailbox_validate_message_c23(
+      chan->config.magic, chan->config.version, head, now_ns, msg_out);
+#endif
+
+  if (val_status != HALOS_MBX_OK) {
+    if (val_status == HALOS_MBX_ERR_SEQ_GAP) {
+      chan->consumer.seq_gaps++;
+    } else if (val_status == HALOS_MBX_ERR_CRC_MISMATCH) {
+      chan->consumer.crc_errors++;
+    }
+    return val_status;
   }
 
-  if ((msg_out->header.flags & (uint32_t)HALOS_MBX_FLAG_VALID) == 0U) {
-    return HALOS_MBX_ERR_INVALID_PAYLOAD;
-  }
-
-  uint32_t expected_crc = aegis_mailbox_crc32(&msg_out->payload);
-  if (msg_out->header.crc32 != expected_crc) {
-    chan->consumer.crc_errors++;
-    return HALOS_MBX_ERR_CRC_MISMATCH;
-  }
-
-  uint64_t age_ns = 0ULL;
-  if (ckd_sub(&age_ns, now_ns, msg_out->header.timestamp_ns) ||
-      age_ns > AEGIS_MAILBOX_MAX_AGE_NS) {
-    return HALOS_MBX_ERR_STALE_TIMESTAMP;
-  }
-
-  atomic_store_explicit(&chan->consumer.head, head + 1U, memory_order_release);
+  atomic_store_explicit(&chan->consumer.head, head + 1ULL,
+                        memory_order_release);
   chan->consumer.pop_count++;
 
   return HALOS_MBX_OK;

@@ -2,22 +2,15 @@ pragma Ada_2022;
 with Interfaces; use Interfaces;
 
 package Halos_HSM
-   with SPARK_Mode => On
+  with SPARK_Mode => On
 is
    Halos_Hsm_Reset_Magic : constant Unsigned_32 := 16#4853_4D52#; --  ASCII "HSMR"
 
-   type Halos_Hsm_State is
-     (State_Boot,
-      State_Active,
-      State_Degraded,
-      State_Fault_Estop)
-      with Convention => C, Size => 32;
+   type Halos_Hsm_State is (State_Boot, State_Active, State_Degraded, State_Fault_Estop)
+   with Convention => C, Size => 32;
 
    for Halos_Hsm_State use
-     (State_Boot        => 0,
-      State_Active      => 1,
-      State_Degraded    => 2,
-      State_Fault_Estop => 3);
+     (State_Boot => 0, State_Active => 1, State_Degraded => 2, State_Fault_Estop => 3);
 
    type Halos_Hsm_Event is
      (Event_None,
@@ -27,7 +20,7 @@ is
       Event_Recover_Nominal,
       Event_Fault_Detected,
       Event_Reset_Requested)
-      with Convention => C, Size => 32;
+   with Convention => C, Size => 32;
 
    for Halos_Hsm_Event use
      (Event_None              => 0,
@@ -49,7 +42,7 @@ is
       Fault_Kinematic_Jerk,
       Fault_Non_Finite_Input,
       Fault_Hardware_Bist)
-      with Convention => C, Size => 32;
+   with Convention => C, Size => 32;
 
    for Halos_Fault_Code use
      (Fault_None                  => 0,
@@ -64,11 +57,8 @@ is
       Fault_Hardware_Bist         => 9);
 
    type Halos_Hsm_Status is
-     (HSM_Ok,
-      HSM_Err_Invalid_Transition,
-      HSM_Err_Invalid_Key,
-      HSM_Err_Already_In_State)
-      with Convention => C, Size => 32;
+     (HSM_Ok, HSM_Err_Invalid_Transition, HSM_Err_Invalid_Key, HSM_Err_Already_In_State)
+   with Convention => C, Size => 32;
 
    for Halos_Hsm_Status use
      (HSM_Ok                     => 0,
@@ -81,97 +71,94 @@ is
       Last_Fault_Code  : Halos_Fault_Code;
       Transition_Count : Unsigned_64;
    end record
-      with Convention => C, Size => 128, Alignment => 8;
+   with Convention => C, Size => 128, Alignment => 8;
 
-   for Halos_HSM_Instance use record
-      State            at 0 range 0 .. 31;
-      Last_Fault_Code  at 4 range 0 .. 31;
-      Transition_Count at 8 range 0 .. 63;
-   end record;
+   for Halos_HSM_Instance use
+     record
+       State at 0 range 0 .. 31;
+       Last_Fault_Code at 4 range 0 .. 31;
+       Transition_Count at 8 range 0 .. 63;
+     end record;
 
-   procedure Init
-     (HSM : out Halos_HSM_Instance)
-      with Export        => True,
-           Convention    => C,
-           External_Name => "halos_hsm_init",
-           Global        => null,
-           Always_Terminates,
-           Post          =>
-             HSM.State = State_Boot
-             and then HSM.Last_Fault_Code = Fault_None
-             and then HSM.Transition_Count = 0;
+   procedure Init (HSM : out Halos_HSM_Instance)
+   with
+     Export        => True,
+     Convention    => C,
+     External_Name => "halos_hsm_init",
+     Global        => null,
+     Always_Terminates,
+     Post          =>
+       HSM.State = State_Boot
+       and then HSM.Last_Fault_Code = Fault_None
+       and then HSM.Transition_Count = 0;
 
    procedure Process_Event
      (HSM        : in out Halos_HSM_Instance;
-      Event      :        Halos_Hsm_Event;
-      Fault_Code :        Halos_Fault_Code;
-      Status     :    out Halos_Hsm_Status)
-      with Export        => True,
-           Convention    => C,
-           External_Name => "halos_hsm_process_event",
-           Global        => null,
-           Always_Terminates,
-           Contract_Cases =>
-             (Event = Event_Fault_Detected and then HSM.State /= State_Fault_Estop =>
-                HSM.State = State_Fault_Estop
-                and then HSM.Last_Fault_Code = Fault_Code
-                and then HSM.Transition_Count = HSM'Old.Transition_Count + 1
-                and then Status = HSM_Ok,
+      Event      : Halos_Hsm_Event;
+      Fault_Code : Halos_Fault_Code;
+      Status     : out Halos_Hsm_Status)
+   with
+     Export         => True,
+     Convention     => C,
+     External_Name  => "halos_hsm_process_event",
+     Global         => null,
+     Always_Terminates,
+     Contract_Cases =>
+       (Event = Event_Fault_Detected and then HSM.State /= State_Fault_Estop =>
+          HSM.State = State_Fault_Estop
+          and then HSM.Last_Fault_Code = Fault_Code
+          and then HSM.Transition_Count = HSM'Old.Transition_Count + 1
+          and then Status = HSM_Ok,
 
-              (HSM.State = State_Boot and then Event = Event_Self_Test_Passed) =>
-                HSM.State = State_Active
-                and then HSM.Last_Fault_Code = Fault_None
-                and then HSM.Transition_Count = HSM'Old.Transition_Count + 1
-                and then Status = HSM_Ok,
+        (HSM.State = State_Boot and then Event = Event_Self_Test_Passed)     =>
+          HSM.State = State_Active
+          and then HSM.Last_Fault_Code = Fault_None
+          and then HSM.Transition_Count = HSM'Old.Transition_Count + 1
+          and then Status = HSM_Ok,
 
-              (HSM.State = State_Boot and then Event = Event_Self_Test_Failed) =>
-                HSM.State = State_Fault_Estop
-                and then HSM.Last_Fault_Code = Fault_Hardware_Bist
-                and then HSM.Transition_Count = HSM'Old.Transition_Count + 1
-                and then Status = HSM_Ok,
+        (HSM.State = State_Boot and then Event = Event_Self_Test_Failed)     =>
+          HSM.State = State_Fault_Estop
+          and then HSM.Last_Fault_Code = Fault_Hardware_Bist
+          and then HSM.Transition_Count = HSM'Old.Transition_Count + 1
+          and then Status = HSM_Ok,
 
-              (HSM.State = State_Active and then Event = Event_Degrade_Requested) =>
-                HSM.State = State_Degraded
-                and then HSM.Last_Fault_Code = HSM'Old.Last_Fault_Code
-                and then HSM.Transition_Count = HSM'Old.Transition_Count + 1
-                and then Status = HSM_Ok,
+        (HSM.State = State_Active and then Event = Event_Degrade_Requested)  =>
+          HSM.State = State_Degraded
+          and then HSM.Last_Fault_Code = HSM'Old.Last_Fault_Code
+          and then HSM.Transition_Count = HSM'Old.Transition_Count + 1
+          and then Status = HSM_Ok,
 
-              (HSM.State = State_Degraded and then Event = Event_Recover_Nominal) =>
-                HSM.State = State_Active
-                and then HSM.Last_Fault_Code = HSM'Old.Last_Fault_Code
-                and then HSM.Transition_Count = HSM'Old.Transition_Count + 1
-                and then Status = HSM_Ok,
+        (HSM.State = State_Degraded and then Event = Event_Recover_Nominal)  =>
+          HSM.State = State_Active
+          and then HSM.Last_Fault_Code = HSM'Old.Last_Fault_Code
+          and then HSM.Transition_Count = HSM'Old.Transition_Count + 1
+          and then Status = HSM_Ok,
 
-              HSM.State = State_Fault_Estop =>
-                HSM = HSM'Old
-                and then Status = HSM_Err_Invalid_Transition,
+        HSM.State = State_Fault_Estop                                        =>
+          HSM = HSM'Old and then Status = HSM_Err_Invalid_Transition,
 
-              others =>
-                HSM = HSM'Old
-                and then Status = HSM_Err_Invalid_Transition);
+        others                                                               =>
+          HSM = HSM'Old and then Status = HSM_Err_Invalid_Transition);
 
    procedure Trigger_Reset
-     (HSM       : in out Halos_HSM_Instance;
-      Reset_Key :        Unsigned_32;
-      Status    :    out Halos_Hsm_Status)
-      with Export        => True,
-           Convention    => C,
-           External_Name => "halos_hsm_trigger_reset",
-           Global        => null,
-           Always_Terminates,
-           Contract_Cases =>
-             (HSM.State = State_Fault_Estop and then Reset_Key = Halos_Hsm_Reset_Magic =>
-                HSM.State = State_Boot
-                and then HSM.Last_Fault_Code = Fault_None
-                and then HSM.Transition_Count = HSM'Old.Transition_Count + 1
-                and then Status = HSM_Ok,
+     (HSM : in out Halos_HSM_Instance; Reset_Key : Unsigned_32; Status : out Halos_Hsm_Status)
+   with
+     Export         => True,
+     Convention     => C,
+     External_Name  => "halos_hsm_trigger_reset",
+     Global         => null,
+     Always_Terminates,
+     Contract_Cases =>
+       (HSM.State = State_Fault_Estop and then Reset_Key = Halos_Hsm_Reset_Magic  =>
+          HSM.State = State_Boot
+          and then HSM.Last_Fault_Code = Fault_None
+          and then HSM.Transition_Count = HSM'Old.Transition_Count + 1
+          and then Status = HSM_Ok,
 
-              HSM.State = State_Fault_Estop and then Reset_Key /= Halos_Hsm_Reset_Magic =>
-                HSM = HSM'Old
-                and then Status = HSM_Err_Invalid_Key,
+        HSM.State = State_Fault_Estop and then Reset_Key /= Halos_Hsm_Reset_Magic =>
+          HSM = HSM'Old and then Status = HSM_Err_Invalid_Key,
 
-              others =>
-                HSM = HSM'Old
-                and then Status = HSM_Err_Invalid_Transition);
+        others                                                                    =>
+          HSM = HSM'Old and then Status = HSM_Err_Invalid_Transition);
 
 end Halos_HSM;

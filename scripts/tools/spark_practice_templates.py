@@ -430,7 +430,6 @@ def render_polyglot_cmake(
         "    NAMES alr\n"
         "    HINTS\n"
         '        "$ENV{HOME}/.local/bin"\n'
-        '        "$ENV{HOME}/development/alr/bin"\n'
         '        "/opt/homebrew/bin"\n'
         '        "/usr/local/bin"\n'
         "    REQUIRED\n"

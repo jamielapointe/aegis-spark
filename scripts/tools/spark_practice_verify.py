@@ -42,6 +42,8 @@ REQUIRED_EXERCISE_FILES: tuple[str, ...] = (
     "practice.gpr",
 )
 
+DEFAULT_SUBPROCESS_TIMEOUT_SEC: float = 180.0
+
 
 def _toolchain_env(repo_root: Path) -> dict[str, str]:
     """Construct subprocess environment with Alire, Pixi, and safe CCACHE_DIR.
@@ -59,7 +61,6 @@ def _toolchain_env(repo_root: Path) -> dict[str, str]:
         extra_bins.append(str(pixi_bin))
     extra_bins.extend([
         str(Path.home() / ".local" / "bin"),
-        str(Path.home() / "development" / "alr" / "bin"),
         "/opt/homebrew/bin",
         "/usr/local/bin",
     ])
@@ -249,20 +250,50 @@ def _run_cmd(
     *,
     cwd: Path,
     env: dict[str, str],
+    timeout: float = DEFAULT_SUBPROCESS_TIMEOUT_SEC,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a subprocess command capturing combined stdout/stderr text.
+    """Run a subprocess command capturing combined stdout/stderr text with timeout.
+
+    Args:
+        cmd: Argument vector to execute.
+        cwd: Working directory for subprocess execution.
+        env: Subprocess environment mapping.
+        timeout: Maximum execution duration in seconds before termination.
 
     Returns:
-        Completed subprocess result with UTF-8 stdout and stderr.
+        Completed subprocess result with UTF-8 stdout and stderr (returncode 124 on timeout).
     """
-    return subprocess.run(
-        cmd,
-        cwd=cwd,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        return subprocess.run(
+            cmd,
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raw_out: bytes | str | None = exc.stdout
+        raw_err: bytes | str | None = exc.stderr
+        out_str = (
+            raw_out.decode("utf-8", errors="replace")
+            if isinstance(raw_out, bytes)
+            else (raw_out or "")
+        )
+        err_str = (
+            raw_err.decode("utf-8", errors="replace")
+            if isinstance(raw_err, bytes)
+            else (raw_err or "")
+        )
+        timeout_msg = f"Command timed out after {timeout:.1f}s: {' '.join(cmd)}"
+        merged_err = f"{err_str}\n{timeout_msg}".strip()
+        return subprocess.CompletedProcess(
+            args=cmd,
+            returncode=124,
+            stdout=out_str,
+            stderr=merged_err,
+        )
 
 
 def _combine_output(proc: subprocess.CompletedProcess[str]) -> str:

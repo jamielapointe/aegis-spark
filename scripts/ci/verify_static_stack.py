@@ -4,9 +4,9 @@
 Enforces:
 1. Every subprogram in the SPARK Ada 2022 safety kernel has bounded static stack
    usage (<= max_frame_bytes, default 4096 bytes per subprogram frame).
-2. Strict zero dynamic heap allocation under `pragma Profile (Jorvik)`: verifies
+2. Strict zero dynamic heap allocation under ``pragma Profile (Jorvik)``: verifies
    that zero dynamic objects and zero dynamic stack frames exist in GCC callgraph
-   (`.ci`) artifacts.
+   (``.ci``) artifacts across out-of-source ``build/*/spark/obj`` and ``obj/``.
 """
 
 import argparse
@@ -25,7 +25,7 @@ DYNAMIC_STACK_PATTERN = re.compile(r"(\d+)\s+bytes\s+\(dynamic\)")
 DYNAMIC_OBJECTS_PATTERN = re.compile(r"(\d+)\s+dynamic objects")
 
 
-@dataclass(frozen=True)
+@dataclass(slots=True, frozen=True, kw_only=True)
 class SubprogramStackInfo:
     """Represents stack usage and dynamic allocation metrics for a subprogram node."""
 
@@ -45,7 +45,7 @@ def parse_ci_file(ci_file: Path) -> list[SubprogramStackInfo]:
         ci_file: Path to the .ci callgraph file.
 
     Returns:
-        List of parsed SubprogramStackInfo entries.
+        List of parsed ``SubprogramStackInfo`` entries.
     """
     results: list[SubprogramStackInfo] = []
     content = ci_file.read_text(encoding="utf-8")
@@ -84,27 +84,39 @@ def parse_ci_file(ci_file: Path) -> list[SubprogramStackInfo]:
 
 
 def _locate_ci_files(root: Path, ci_dir: Path | None) -> list[Path]:
-    """Discover .ci callgraph files in the designated or standard build directory.
+    """Discover ``.ci`` callgraph files across ``build/*/spark/obj`` and ``obj/``.
 
     Args:
         root: Repository root path.
-        ci_dir: Optional specific directory.
+        ci_dir: Optional specific directory override.
 
     Returns:
-        Sorted list of matching .ci file paths.
+        Sorted list of matching ``.ci`` file paths.
     """
     if ci_dir is not None:
-        return sorted(ci_dir.glob("*.ci"))
+        return sorted(ci_dir.rglob("*.ci")) if ci_dir.is_dir() else []
 
-    candidates = [
+    preferred_dirs: list[Path] = [
+        root / "build" / preset / "spark" / "obj"
+        for preset in ("dev-debug", "dev-release", "ci-debug", "sysroot-release")
+    ]
+
+    build_root = root / "build"
+    if build_root.is_dir():
+        for extra_spark_obj in sorted(build_root.glob("*/spark/obj")):
+            if extra_spark_obj not in preferred_dirs:
+                preferred_dirs.append(extra_spark_obj)
+
+    preferred_dirs.extend((
         root / "obj" / "validation" / "lib",
         root / "obj" / "validation",
         root / "obj" / "release",
         root / "obj",
-    ]
-    for cand in candidates:
+    ))
+
+    for cand in preferred_dirs:
         if cand.is_dir():
-            matches = sorted(cand.glob("*.ci"))
+            matches = sorted(cand.rglob("*.ci"))
             if matches:
                 return matches
 
@@ -112,7 +124,9 @@ def _locate_ci_files(root: Path, ci_dir: Path | None) -> list[Path]:
 
 
 def _validate_node(
-    node: SubprogramStackInfo, root: Path, max_frame_bytes: int
+    node: SubprogramStackInfo,
+    root: Path,
+    max_frame_bytes: int,
 ) -> list[str]:
     """Validate a single subprogram node for stack and dynamic allocation rules.
 
@@ -125,7 +139,11 @@ def _validate_node(
         List of violation strings.
     """
     violations: list[str] = []
-    rel_path = node.file_path.relative_to(root)
+    rel_path = (
+        node.file_path.relative_to(root)
+        if node.file_path.is_relative_to(root)
+        else node.file_path
+    )
 
     if node.dynamic_objects is not None and node.dynamic_objects > 0:
         violations.append(
@@ -163,12 +181,13 @@ def verify_static_stack(
         verbose: Whether to print detailed subprogram metrics.
 
     Returns:
-        A tuple of (exit_code, violations_list).
+        A tuple of ``(exit_code, violations_list)``.
     """
     ci_files = _locate_ci_files(root, ci_dir)
     if not ci_files:
         return 1, [
-            "No GCC callgraph (.ci) files found. Ensure the project is built with -fcallgraph-info=su,da."
+            "No GCC callgraph (.ci) files found under build/*/spark/obj or obj/. "
+            "Ensure the project is built with -fcallgraph-info=su,da."
         ]
 
     all_nodes: list[SubprogramStackInfo] = []
@@ -196,9 +215,9 @@ def verify_static_stack(
             max_observed_node = node
 
         if verbose:
-            rel = node.file_path.relative_to(root).name
+            rel_name = node.file_path.name
             sys.stdout.write(
-                f"  [{rel}] {node.subprogram_name:<30} static={node.static_bytes or 0:>5} B, "
+                f"  [{rel_name}] {node.subprogram_name:<30} static={node.static_bytes or 0:>5} B, "
                 f"dyn_objs={node.dynamic_objects or 0} ({node.source_location})\n"
             )
 
@@ -227,7 +246,10 @@ def main(argv: list[str] | None = None) -> int:
         description="Verify bounded static stack frames and zero dynamic heap allocation via GCC callgraph (.ci) files."
     )
     parser.add_argument(
-        "--root", type=Path, default=REPO_ROOT, help="Repository root path"
+        "--root",
+        type=Path,
+        default=REPO_ROOT,
+        help="Repository root path",
     )
     parser.add_argument(
         "--ci-dir",
@@ -259,8 +281,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(
             "[FAIL] Static stack and heap verification violations detected:\n"
         )
-        for v in violations:
-            sys.stderr.write(f"  - {v}\n")
+        for violation in violations:
+            sys.stderr.write(f"  - {violation}\n")
         return code
 
     return 0

@@ -24,6 +24,7 @@ Invoke via Antigravity's `run_workflow` tool:
 import builtins
 import json
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 
@@ -95,6 +96,26 @@ def _runtime_symbol(name: str, default: object = None) -> object:
     if name in globals():
         return globals()[name]
     return getattr(builtins, name, default)
+
+
+def _resolve_output_root(raw_output_root: str) -> str:
+    """Resolve ``output_root`` against the primary workspace so ``workspace="share"`` persists katas.
+
+    Args:
+        raw_output_root: Relative or absolute scratch directory string.
+
+    Returns:
+        Resolved absolute output root path string when ``WORKSPACES`` is available.
+    """
+    candidate = Path(raw_output_root)
+    if candidate.is_absolute():
+        return str(candidate)
+
+    workspaces_obj = _runtime_symbol("WORKSPACES", ())
+    if isinstance(workspaces_obj, list | tuple) and workspaces_obj:
+        primary_ws = Path(str(workspaces_obj[0]))
+        return str((primary_ws / candidate).resolve())
+    return str(candidate.resolve())
 
 
 def _slugify(raw_text: str, fallback_index: int) -> str:
@@ -220,7 +241,7 @@ def _build_synthesis_prompt(
 
     Args:
         spec: Normalized scenario dictionary (`slug`, `track`, `title`, `prefix`, `topic`).
-        output_root: Relative or absolute scratch output root directory.
+        output_root: Resolved scratch output root directory in the primary workspace.
 
     Returns:
         Prompt string instructing the worker agent to scaffold and red-verify one kata.
@@ -235,8 +256,9 @@ def _build_synthesis_prompt(
     return (
         f"Synthesize and red-verify custom SPARK practice scenario `{slug}` (`{track}`).\n\n"
         "### Context & Strict File Scope\n"
-        f"- You own ONLY `{target_dir}/`. Do NOT edit any repository source files outside "
-        f"`{target_dir}/` and do NOT run `git commit` or `git push`.\n"
+        f"- You run in an isolated `share` workspace and own ONLY `{target_dir}/`. "
+        f"Do NOT edit any repository source files outside `{target_dir}/` and do NOT "
+        "run `git commit` or `git push`.\n"
         "- First read `.agents/plugins/spark-practice/skills/spark-tdd-coach/SKILL.md`, "
         "`.agents/plugins/spark-practice/skills/spark-tdd-coach/references/tdd_proof_protocol_and_rubric.md`, "
         "and (for FFI tracks) `.agents/plugins/spark-practice/skills/spark-tdd-coach/references/c23_cpp23_ffi_interop.md`.\n\n"
@@ -277,7 +299,7 @@ async def _plan_scenarios(
         agent_fn: Runtime `agent` primitive from `run_workflow`.
 
     Returns:
-        Tuple of `(normalized_scenarios, output_root)`.
+        Tuple of `(normalized_scenarios, resolved_output_root)`.
     """
     tracks = _normalize_tracks(raw_args.get("tracks"))
     raw_max = raw_args.get("max_scenarios", DEFAULT_MAX_SCENARIOS)
@@ -287,7 +309,9 @@ async def _plan_scenarios(
         else DEFAULT_MAX_SCENARIOS
     )
     max_scenarios = max(1, min(max_count, MAX_ALLOWED_SCENARIOS))
-    output_root = str(raw_args.get("output_root") or DEFAULT_OUTPUT_ROOT)
+    output_root = _resolve_output_root(
+        str(raw_args.get("output_root") or DEFAULT_OUTPUT_ROOT)
+    )
 
     explicit = raw_args.get("scenarios") or raw_args.get("topics")
     if isinstance(explicit, list) and explicit:
@@ -350,7 +374,7 @@ async def _run_workflow() -> dict[str, object]:
             _build_synthesis_prompt(item, output_root),
             schema=SCENARIO_RESULT_SCHEMA,
             role=f"Synthesize {item['slug']} ({item['track']})",
-            workspace="inherit",
+            workspace="share",
         ),
     )
 
@@ -374,8 +398,8 @@ async def _run_workflow() -> dict[str, object]:
         "red_verified_count": verified_count,
         "scenarios": results,
     }
-    print(json.dumps(report, indent=2))
+    log_fn(json.dumps(report, indent=2))
     return report
 
 
-await _run_workflow()  # ruff: ignore[yield-outside-function, await-outside-async]
+await _run_workflow()

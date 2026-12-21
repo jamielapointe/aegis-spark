@@ -14,11 +14,22 @@ from typing import cast
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 SOURCE_SCAN_DIRS: tuple[Path, ...] = (
+    Path("include"),
     Path("src"),
     Path("target/qemu-virt-aarch64/src"),
     Path("tests/gtest"),
+    Path("benchmarks"),
 )
 TRANSLATION_UNIT_SUFFIXES: frozenset[str] = frozenset({".c", ".cc", ".cpp"})
+
+PREFERRED_CDB_PRESETS: tuple[str, ...] = (
+    "dev-debug",
+    "ci-debug",
+)
+
+CROSS_ONLY_FILENAMES: frozenset[str] = frozenset({
+    "aegis_zfp_runtime.c",
+})
 
 
 def _env_with_local_bin() -> dict[str, str]:
@@ -42,7 +53,7 @@ def _is_alire_available() -> bool:
     """Check whether the Alire CLI (alr) is installed on PATH or ~/.local/bin.
 
     Returns:
-        True if the `alr` executable can be resolved, False otherwise.
+        True if the ``alr`` executable can be resolved, False otherwise.
     """
     env = _env_with_local_bin()
     return shutil.which("alr", path=env.get("PATH")) is not None
@@ -134,8 +145,8 @@ def _load_cdb_files(cdb_file: Path) -> set[Path]:
     return resolved
 
 
-def _configure_host_sim_debug(root: Path) -> Path | None:
-    """Invoke CMake preset host-sim-debug to generate or refresh compile_commands.json.
+def _configure_cmake_cdb(root: Path) -> Path | None:
+    """Invoke CMake preset dev-debug (fallback ci-debug) to generate compile_commands.json.
 
     Args:
         root: Repository root directory.
@@ -147,31 +158,29 @@ def _configure_host_sim_debug(root: Path) -> Path | None:
     if not cmake_bin:
         return None
 
-    res = subprocess.run(
-        [cmake_bin, "--preset", "host-sim-debug"],
-        cwd=root,
-        env=_env_with_local_bin(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if res.returncode == 0:
-        target_cdb = root / "build" / "host-sim-debug" / "compile_commands.json"
-        if target_cdb.is_file():
-            return target_cdb.parent
-    else:
-        sys.stderr.write(
-            f"[WARN] cmake --preset host-sim-debug failed:\n{res.stdout}\n{res.stderr}\n"
+    env = _env_with_local_bin()
+    for preset in PREFERRED_CDB_PRESETS:
+        res = subprocess.run(
+            [cmake_bin, "--preset", preset],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
         )
+        if res.returncode == 0:
+            target_cdb = root / "build" / preset / "compile_commands.json"
+            if target_cdb.is_file():
+                return target_cdb.parent
+        else:
+            sys.stderr.write(
+                f"[WARN] cmake --preset {preset} failed:\n{res.stdout}\n{res.stderr}\n"
+            )
     return None
 
 
 def locate_or_generate_compilation_database(root: Path) -> Path | None:
-    """Find native compile_commands.json or generate it via CMake preset host-sim-debug.
-
-    If Alire is available on the host but an existing compilation database was generated
-    before Alire was installed (omitting aegis_spark_ffi.c or GTest units), automatically
-    re-runs CMake configure to populate all host C23 and C++23 targets.
+    """Find compile_commands.json under build/dev-debug (fallback build/ci-debug) or generate it.
 
     Args:
         root: Repository root path.
@@ -180,11 +189,9 @@ def locate_or_generate_compilation_database(root: Path) -> Path | None:
         Directory path containing compile_commands.json, or None if unavailable.
     """
     candidates = [
-        root / "build" / "host-sim-debug" / "compile_commands.json",
         root / "build" / "dev-debug" / "compile_commands.json",
         root / "build" / "ci-debug" / "compile_commands.json",
         root / "build" / "compile_commands.json",
-        root / "compile_commands.json",
     ]
     for cdb in candidates:
         if cdb.is_file():
@@ -192,16 +199,16 @@ def locate_or_generate_compilation_database(root: Path) -> Path | None:
                 cdb_files = _load_cdb_files(cdb)
                 ffi_unit = (root / "src" / "aegis_spark_ffi.c").resolve()
                 if ffi_unit.is_file() and ffi_unit not in cdb_files:
-                    refreshed = _configure_host_sim_debug(root)
+                    refreshed = _configure_cmake_cdb(root)
                     if refreshed is not None:
                         return refreshed
             return cdb.parent
 
-    return _configure_host_sim_debug(root)
+    return _configure_cmake_cdb(root)
 
 
 def collect_c_sources(root: Path) -> list[Path]:
-    """Discover all C and C++ translation units across src/, bare-metal target, and tests/gtest/.
+    """Discover C and C++ translation units across include/, src/, target/, tests/gtest/, and benchmarks/.
 
     Args:
         root: Repository root path.
@@ -237,6 +244,8 @@ def _select_active_units(
     """
     cdb_files = _load_cdb_files(cdb_dir / "compile_commands.json")
     qemu_target_dir = (root / "target" / "qemu-virt-aarch64").resolve()
+    qnx_hal_dir = (root / "src" / "hal" / "qnx_aarch64").resolve()
+    benchmarks_dir = (root / "benchmarks").resolve()
     alire_present = _is_alire_available()
 
     active_units: list[Path] = []
@@ -246,9 +255,19 @@ def _select_active_units(
             continue
 
         rel_unit = unit.relative_to(root)
-        if unit.is_relative_to(qemu_target_dir):
+        if (
+            unit.is_relative_to(qemu_target_dir)
+            or unit.is_relative_to(qnx_hal_dir)
+            or unit.name in CROSS_ONLY_FILENAMES
+        ):
             sys.stdout.write(
-                f"[INFO] Skipping cross-target bare-metal unit not in host compile_commands.json: {rel_unit}\n"
+                f"[INFO] Skipping cross-target unit not in host compile_commands.json: {rel_unit}\n"
+            )
+            continue
+
+        if unit.is_relative_to(benchmarks_dir):
+            sys.stdout.write(
+                f"[INFO] Skipping optional benchmark unit not enabled in {cdb_dir.name}: {rel_unit}\n"
             )
             continue
 
@@ -275,10 +294,6 @@ def _select_active_units(
 def run_clang_tidy(root: Path, extra_args: list[str] | None = None) -> int:
     """Execute LLVM clang-tidy against the native CMake compilation database.
 
-    Uses directory-hierarchical .clang-tidy resolution (allowing tests/gtest/.clang-tidy
-    to override root C23 CERT-C rules for C++23 GoogleTest suites) while skipping
-    bare-metal cross-target units not present in the host compilation database.
-
     Args:
         root: Repository root path.
         extra_args: Optional additional command-line arguments to pass to clang-tidy.
@@ -304,7 +319,7 @@ def run_clang_tidy(root: Path, extra_args: list[str] | None = None) -> int:
     if not cdb_dir:
         sys.stderr.write(
             "[ERROR] Native compile_commands.json not found and could not be "
-            "generated via CMake preset host-sim-debug.\n"
+            "generated via CMake preset dev-debug or ci-debug.\n"
         )
         return 1
 
@@ -315,7 +330,7 @@ def run_clang_tidy(root: Path, extra_args: list[str] | None = None) -> int:
     base_cmd: list[str] = [
         clang_tidy_bin,
         "--warnings-as-errors=*",
-        "--header-filter=^.*(src|include|tests/gtest)/.*",
+        "--header-filter=^.*(include|src|tests/gtest|benchmarks)/.*",
         "--quiet",
         "-p",
         str(cdb_dir),
