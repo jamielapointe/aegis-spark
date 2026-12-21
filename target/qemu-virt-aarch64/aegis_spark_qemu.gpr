@@ -1,5 +1,7 @@
 project Aegis_Spark_Qemu is
 
+   Build_Root := external ("AEGIS_BUILD_ROOT", "");
+
    for Target use "aarch64-elf";
    for Runtime ("Ada") use Project'Project_Dir & "rts";
    for Languages use ("Ada", "C", "Asm_Cpp");
@@ -10,20 +12,54 @@ project Aegis_Spark_Qemu is
       "../../src",
       "../../src/hal/qemu_virt");
 
-   for Excluded_Source_Files use ("halos_mailbox.c");
+   for Source_Files use
+     ("aegis_spark_qemu.adb",
+      "boot.S",
+      "last_chance.c",
+      "qemu_exit.c",
+      "qemu_exit.h",
+      "aegis.ads",
+      "aegis-hal.ads",
+      "aegis-hal-registers.ads",
+      "uart0_mmio.ads",
+      "uart0_mmio.adb",
+      "halos_safety_gate.ads",
+      "halos_safety_gate.adb",
+      "halos_watchdog.ads",
+      "halos_watchdog.adb",
+      "halos_hsm.ads",
+      "halos_hsm.adb",
+      "halos_kinematics.ads",
+      "halos_kinematics.adb",
+      "halos_mailbox.ads",
+      "halos_mailbox.adb");
 
-   for Object_Dir use "obj";
-   for Exec_Dir use "../../bin";
+   case Build_Root is
+      when "" =>
+         for Object_Dir use "obj";
+         for Exec_Dir use "../../bin";
+      when others =>
+         for Object_Dir use Build_Root & "/obj";
+         for Exec_Dir use Build_Root & "/bin";
+   end case;
    for Create_Missing_Dirs use "True";
 
    for Main use ("aegis_spark_qemu.adb");
 
    package Compiler is
+      for Local_Configuration_Pragmas use Project'Project_Dir & "../../gnat.adc";
       for Default_Switches ("Ada") use
         ("-O2",
          "-ffunction-sections",
          "-fdata-sections",
          "-gnat2022",
+         "-gnatW8",
+         "-gnatwa",
+         "-gnatwe",
+         "-gnatw.X",
+         "-gnato11",
+         "-Wframe-larger-than=4096",
+         "-fno-unwind-tables",
          "-nostdinc",
          "-nostdlib",
          "-march=armv8-a",
@@ -51,7 +87,6 @@ project Aegis_Spark_Qemu is
         ("-nostartfiles",
          "-nostdlib",
          "-Wl,--gc-sections",
-         "-Wl,--no-warn-rwx-segments",
          "-Wl,-T," & Project'Project_Dir & "virt.ld",
          "-L" & Project'Project_Dir & "rts/lib",
          "-lgnat",
@@ -67,5 +102,21 @@ project Aegis_Spark_Qemu is
    package Binder is
       for Default_Switches ("Ada") use ("-l");
    end Binder;
+
+   package Prove is
+      for Proof_Switches ("Ada") use
+        ("--mode=all",
+         "--prover=cvc5,z3,altergo",
+         "--checks-as-errors=on",
+         "--proof-warnings=on",
+         "--warnings=error",
+         "--report=all",
+         "-j0");
+   end Prove;
+
+   package Format is
+      for Width ("Ada") use "100";
+      for Indentation ("Ada") use "3";
+   end Format;
 
 end Aegis_Spark_Qemu;

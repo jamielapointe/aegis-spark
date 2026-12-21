@@ -1,3 +1,4 @@
+pragma Ada_2022;
 with AUnit.Test_Suites;
 
 package Aegis_Spark_Suite is

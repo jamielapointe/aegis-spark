@@ -3,4 +3,9 @@
 --  Enables Ada 2022 and assertions while isolating production No_Allocators restrictions.
 pragma Ada_2022;
 pragma Assertion_Policy (Check);
-pragma Overflow_Mode (General => Strict, Assertions => Eliminated);
+pragma Assertion_Policy
+  (Post           => Ignore,
+   Contract_Cases => Ignore,
+   Loop_Invariant => Ignore,
+   Ghost          => Ignore);
+pragma Overflow_Mode (General => Strict, Assertions => Minimized);

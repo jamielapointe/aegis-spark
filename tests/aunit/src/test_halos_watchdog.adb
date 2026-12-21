@@ -1,16 +1,19 @@
+pragma Ada_2022;
 with AUnit.Assertions; use AUnit.Assertions;
 with Halos_Watchdog;   use Halos_Watchdog;
 with Interfaces;       use Interfaces;
 
 package body Test_Halos_Watchdog is
 
-   overriding function Name (T : Test_Case) return AUnit.Message_String is
+   overriding
+   function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
       return AUnit.Format ("Halos.Watchdog.Windowed");
    end Name;
 
-   overriding procedure Register_Tests (T : in out Test_Case) is
+   overriding
+   procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine (T, Test_Arm_Config'Access, "Test Arm & Config Validation");
@@ -24,14 +27,12 @@ package body Test_Halos_Watchdog is
 
    procedure Test_Arm_Config (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
-      WD     : Halos_Watchdog_Device;
-      Status : Halos_Watchdog_Status;
-      Valid_Cfg : constant Halos_Watchdog_Config :=
-        (Min_Interval_Ns => 500_000,
-         Max_Interval_Ns => 5_000_000);
+      WD          : Halos_Watchdog_Device;
+      Status      : Halos_Watchdog_Status;
+      Valid_Cfg   : constant Halos_Watchdog_Config :=
+        (Min_Interval_Ns => 500_000, Max_Interval_Ns => 5_000_000);
       Invalid_Cfg : constant Halos_Watchdog_Config :=
-        (Min_Interval_Ns => 6_000_000,
-         Max_Interval_Ns => 5_000_000);
+        (Min_Interval_Ns => 6_000_000, Max_Interval_Ns => 5_000_000);
    begin
       Init (WD);
       Assert (WD.State = WD_Disabled, "Initial state should be disabled");
@@ -51,8 +52,7 @@ package body Test_Halos_Watchdog is
       WD     : Halos_Watchdog_Device;
       Status : Halos_Watchdog_Status;
       Cfg    : constant Halos_Watchdog_Config :=
-        (Min_Interval_Ns => 500_000,
-         Max_Interval_Ns => 5_000_000);
+        (Min_Interval_Ns => 500_000, Max_Interval_Ns => 5_000_000);
    begin
       Init (WD);
       Arm (WD, Cfg, 1_000_000, Status);
@@ -75,8 +75,7 @@ package body Test_Halos_Watchdog is
       WD     : Halos_Watchdog_Device;
       Status : Halos_Watchdog_Status;
       Cfg    : constant Halos_Watchdog_Config :=
-        (Min_Interval_Ns => 500_000,
-         Max_Interval_Ns => 5_000_000);
+        (Min_Interval_Ns => 500_000, Max_Interval_Ns => 5_000_000);
    begin
       Init (WD);
       Arm (WD, Cfg, 1_000_000, Status);
@@ -96,8 +95,7 @@ package body Test_Halos_Watchdog is
       WD     : Halos_Watchdog_Device;
       Status : Halos_Watchdog_Status;
       Cfg    : constant Halos_Watchdog_Config :=
-        (Min_Interval_Ns => 500_000,
-         Max_Interval_Ns => 5_000_000);
+        (Min_Interval_Ns => 500_000, Max_Interval_Ns => 5_000_000);
    begin
       Init (WD);
       Arm (WD, Cfg, 1_000_000, Status);
@@ -113,8 +111,7 @@ package body Test_Halos_Watchdog is
       WD     : Halos_Watchdog_Device;
       Status : Halos_Watchdog_Status;
       Cfg    : constant Halos_Watchdog_Config :=
-        (Min_Interval_Ns => 500_000,
-         Max_Interval_Ns => 5_000_000);
+        (Min_Interval_Ns => 500_000, Max_Interval_Ns => 5_000_000);
    begin
       Init (WD);
       Arm (WD, Cfg, 2_000_000, Status);
@@ -130,8 +127,7 @@ package body Test_Halos_Watchdog is
       WD     : Halos_Watchdog_Device;
       Status : Halos_Watchdog_Status;
       Cfg    : constant Halos_Watchdog_Config :=
-        (Min_Interval_Ns => 500_000,
-         Max_Interval_Ns => 5_000_000);
+        (Min_Interval_Ns => 500_000, Max_Interval_Ns => 5_000_000);
    begin
       Init (WD);
       Arm (WD, Cfg, 1_000_000, Status);
@@ -152,8 +148,7 @@ package body Test_Halos_Watchdog is
       WD     : Halos_Watchdog_Device;
       Status : Halos_Watchdog_Status;
       Cfg    : constant Halos_Watchdog_Config :=
-        (Min_Interval_Ns => 500_000,
-         Max_Interval_Ns => 5_000_000);
+        (Min_Interval_Ns => 500_000, Max_Interval_Ns => 5_000_000);
    begin
       Init (WD);
       Arm (WD, Cfg, 1_000_000, Status);

@@ -1,3 +1,4 @@
+pragma Ada_2022;
 with Test_Halos_Safety_Gate;
 with Test_Halos_Mock_Mmio;
 with Test_Halos_Watchdog;
@@ -15,8 +16,7 @@ package body Aegis_Spark_Suite is
    Mailbox_Tests    : aliased Test_Halos_Mailbox.Test_Case;
 
    function Suite return AUnit.Test_Suites.Access_Test_Suite is
-      Result : constant AUnit.Test_Suites.Access_Test_Suite :=
-        AUnit.Test_Suites.New_Suite;
+      Result : constant AUnit.Test_Suites.Access_Test_Suite := AUnit.Test_Suites.New_Suite;
    begin
       Result.Add_Test (Gate_Tests'Access);
       Result.Add_Test (Mmio_Tests'Access);

@@ -40,7 +40,7 @@
 pragma Assertion_Policy (Pre => Ignore);
 
 package Ada.Assertions with
-  SPARK_Mode => Off, Pure
+  SPARK_Mode => Off, Pure --  GNAT bare-metal ZFP runtime unit raising Assertion_Error
 is
    Assertion_Error : exception;
 

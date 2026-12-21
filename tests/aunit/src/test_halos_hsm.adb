@@ -1,16 +1,19 @@
+pragma Ada_2022;
 with AUnit.Assertions; use AUnit.Assertions;
 with Halos_HSM;        use Halos_HSM;
 with Interfaces;       use Interfaces;
 
 package body Test_Halos_HSM is
 
-   overriding function Name (T : Test_Case) return AUnit.Message_String is
+   overriding
+   function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
       return AUnit.Format ("Halos.HSM.Lifecycle");
    end Name;
 
-   overriding procedure Register_Tests (T : in out Test_Case) is
+   overriding
+   procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine (T, Test_Boot_And_Self_Test'Access, "Test Boot State & Self-Test Pass");
