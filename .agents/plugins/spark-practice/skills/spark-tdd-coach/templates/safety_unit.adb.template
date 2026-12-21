@@ -5,16 +5,17 @@ pragma Ada_2022;
 --  Initializes all `out` parameters to deterministic fail-safe sentinels so
 --  4-tier functional tests fail cleanly in `--phase red` without leaking
 --  safety logic, watchdog arithmetic, or Loop_Invariant clauses.
+
 package body {{PACKAGE_NAME}}
-   with SPARK_Mode => On
+  with SPARK_Mode => On
 is
 
    procedure Evaluate_Command
      (Env      : in out Safety_Envelope;
-      Cmd      :        Actuation_Command;
-      Now_Ns   :        Unsigned_64;
-      Safe_Out :    out Torque_Array;
-      Status   :    out Gate_Status)
+      Cmd      : Actuation_Command;
+      Now_Ns   : Unsigned_64;
+      Safe_Out : out Torque_Array;
+      Status   : out Gate_Status)
    is
       pragma Unreferenced (Cmd, Now_Ns);
    begin
@@ -28,8 +29,8 @@ is
       --    complete Loop_Invariant (including unmodified-element frame clauses)
       --    and latch State_Fault_Latched + zero Safe_Out on any violation.
       Env.State := Env.State;
-      Safe_Out  := [others => 0.0];
-      Status    := Status_Err_Not_Implemented;
+      Safe_Out := [others => 0.0];
+      Status := Status_Err_Not_Implemented;
    end Evaluate_Command;
 
 end {{PACKAGE_NAME}};

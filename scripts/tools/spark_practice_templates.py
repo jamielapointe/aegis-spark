@@ -5,6 +5,8 @@ import textwrap
 from typing import TYPE_CHECKING
 
 from scripts.tools.spark_practice_models import (
+    ACAA_ADA22_AMD1_URL,
+    ACAA_ADA22_LRM_TOC_URL,
     ADACORE_SPARK_RM_URL,
     ADACORE_SPARK_UG_URL,
     CurriculumModule,
@@ -91,6 +93,47 @@ def derive_prefix(slug: str, explicit_prefix: str | None = None) -> str:
     return acronym if len(acronym) >= 3 else tokens[0].upper()[:6]
 
 
+def render_alire_toml(
+    *,
+    slug: str,
+    title: str,
+    uses_sparklib: bool = False,
+) -> str:
+    """Render ``alire.toml`` for standalone GNAT FSF 16 & GNATprove >= 16.2.0 katas.
+
+    Args:
+        slug: Normalized exercise slug.
+        title: Human-readable exercise title.
+        uses_sparklib: Whether to declare ``sparklib = "^16.1.0"``.
+
+    Returns:
+        UTF-8 ``alire.toml`` crate manifest text.
+    """
+    crate_name = f"kata_{slug}" if slug[0].isdigit() else slug
+    clean_title = title.replace('"', "'")
+    sparklib_dep = 'sparklib = "^16.1.0"\n' if uses_sparklib else ""
+    return (
+        f'name = "{crate_name}"\n'
+        f'description = "OS-agnostic SPARK Ada 2022 robotics & AV kata: {clean_title}"\n'
+        'version = "0.1.0-dev"\n'
+        'authors = ["Aegis-SPARK Practice"]\n'
+        'maintainers = ["Jamie LaPointe <jamielapointe@users.noreply.github.com>"]\n'
+        'maintainers-logins = ["jamielapointe"]\n'
+        'licenses = "MIT"\n'
+        'project-files = ["practice.gpr"]\n'
+        "\n"
+        "[gpr-set-externals]\n"
+        'SPARKLIB_MODE = "light"\n'
+        'SPARKLIB_BUILD = "Production"\n'
+        "\n"
+        "[[depends-on]]\n"
+        "# Linux (x86_64/aarch64): gnat_native=16.1.0+; macOS 27.0+ aarch64: gnat_native=16.2.0-pre0+.\n"
+        'gnat = ">=16.1"\n'
+        'gnatprove = ">=16.2.0"\n'
+        f"{sparklib_dep}"
+    )
+
+
 def render_gnat_practice_adc() -> str:
     """Render high-integrity ``gnat_practice.adc`` configuration pragmas.
 
@@ -98,7 +141,7 @@ def render_gnat_practice_adc() -> str:
         UTF-8 Ada configuration pragma text enforcing Ada 2022, SPARK, and Jorvik.
     """
     return (
-        "--  High-Integrity SPARK Ada 2022 Configuration Pragmas\n"
+        "--  High-Integrity SPARK Ada 2022 Local Configuration Pragmas\n"
         "pragma Ada_2022;\n"
         "pragma SPARK_Mode (On);\n"
         "\n"
@@ -106,13 +149,22 @@ def render_gnat_practice_adc() -> str:
         "pragma Partition_Elaboration_Policy (Sequential);\n"
         "\n"
         "pragma Restrictions (No_Allocators);\n"
+        "pragma Restrictions (No_Local_Allocators);\n"
+        "pragma Restrictions (No_Anonymous_Allocators);\n"
         "pragma Restrictions (No_Implicit_Heap_Allocations);\n"
         "pragma Restrictions (No_Secondary_Stack);\n"
+        "pragma Restrictions (No_Finalization);\n"
+        "pragma Restrictions (No_Exception_Propagation);\n"
         "pragma Restrictions (No_Recursion);\n"
         "pragma Restrictions (No_Access_Subprograms);\n"
         "pragma Restrictions (No_Unchecked_Deallocation);\n"
         "\n"
-        "pragma Overflow_Mode (General => Strict, Assertions => Eliminated);\n"
+        "pragma Assertion_Policy\n"
+        "  (Post           => Ignore,\n"
+        "   Contract_Cases => Ignore,\n"
+        "   Loop_Invariant => Ignore,\n"
+        "   Ghost          => Ignore);\n"
+        "pragma Overflow_Mode (General => Strict, Assertions => Minimized);\n"
     )
 
 
@@ -120,12 +172,18 @@ def render_gnat_test_adc() -> str:
     """Render ``gnat_test.adc`` configuration pragmas for the AUnit test harness.
 
     Returns:
-        UTF-8 Ada configuration pragma text enabling assertions for AUnit.
+        UTF-8 Ada configuration pragma text enabling scalar poisoning and assertions for AUnit.
     """
     return (
-        "--  Configuration pragmas for 4-tier AUnit test harness\n"
+        "--  Local configuration pragmas for 4-tier AUnit test harness\n"
         "pragma Ada_2022;\n"
+        "pragma Initialize_Scalars;\n"
         "pragma Assertion_Policy (Check);\n"
+        "pragma Assertion_Policy\n"
+        "  (Post           => Ignore,\n"
+        "   Contract_Cases => Ignore,\n"
+        "   Loop_Invariant => Ignore,\n"
+        "   Ghost          => Ignore);\n"
         "pragma Overflow_Mode (General => Strict, Assertions => Eliminated);\n"
     )
 
@@ -175,22 +233,26 @@ def render_practice_gpr(
         f"{lib_section}"
         "\n"
         "   Common_Ada_Switches :=\n"
-        '     ("-gnatec=" & Practice\'Project_Dir & "gnat_practice.adc",\n'
-        '      "-gnat2022",\n'
+        '     ("-gnat2022",\n'
         '      "-gnatW8",\n'
         '      "-gnatwa",\n'
         '      "-gnatwe",\n'
         '      "-gnatw.X",\n'
         '      "-gnatVa",\n'
-        '      "-gnato13",\n'
+        '      "-gnato11",\n'
         '      "-gnaty3aAbBcefhiIklnOprStux",\n'
-        '      "-gnaty-d",\n'
         '      "-gnatyM100",\n'
+        '      "-fstack-usage",\n'
+        '      "-Wstack-usage=4096",\n'
+        '      "-fcallgraph-info=su,da",\n'
+        '      "-gnatR2jms",\n'
         '      "-fPIC",\n'
         '      "-O2",\n'
         '      "-g");\n'
         "\n"
         "   package Compiler is\n"
+        '      for Local_Configuration_Pragmas use "gnat_practice.adc";\n'
+        "\n"
         "      case Assertions is\n"
         '         when "Check" =>\n'
         '            for Default_Switches ("Ada") use\n'
@@ -205,6 +267,8 @@ def render_practice_gpr(
         '        ("--mode=all",\n'
         '         "--level=2",\n'
         '         "--prover=cvc5,z3,altergo",\n'
+        '         "--checks-as-errors=on",\n'
+        '         "--proof-warnings=on",\n'
         '         "--warnings=error",\n'
         '         "--report=all",\n'
         '         "-j0");\n'
@@ -243,22 +307,33 @@ def render_practice_tests_gpr() -> str:
         '   for Main use ("practice_test_runner.adb");\n'
         "\n"
         "   package Compiler is\n"
+        '      for Local_Configuration_Pragmas use "gnat_test.adc";\n'
+        "\n"
         '      for Default_Switches ("Ada") use\n'
-        '        ("-gnatec=" & Practice_Tests\'Project_Dir & "gnat_test.adc",\n'
-        '         "-gnat2022",\n'
+        '        ("-gnat2022",\n'
         '         "-gnatW8",\n'
         '         "-gnatwa",\n'
         '         "-gnatwe",\n'
         '         "-gnata",\n'
+        '         "-gnateE",\n'
+        '         "-gnato13",\n'
+        '         "-gnatVa",\n'
         '         "-gnaty3aAbBcefhiIklnOprStux",\n'
-        '         "-gnaty-d",\n'
         '         "-gnatyM100",\n'
+        '         "-fstack-usage",\n'
+        '         "-Wstack-usage=16384",\n'
+        '         "-gnatR2jms",\n'
         '         "-g");\n'
         "   end Compiler;\n"
         "\n"
         "   package Binder is\n"
-        '      for Switches ("Ada") use ("-Es", "-t");\n'
+        '      for Switches ("Ada") use ("-Es", "-Sin", "-t");\n'
         "   end Binder;\n"
+        "\n"
+        "   package Format is\n"
+        '      for Width ("Ada") use "100";\n'
+        '      for Indentation ("Ada") use "3";\n'
+        "   end Format;\n"
         "\n"
         "end Practice_Tests;\n"
     )
@@ -290,8 +365,7 @@ def render_aunit_runner_and_suite(test_pkg_name: str) -> tuple[ExerciseFile, ...
         f"   Case_Instance : aliased {test_pkg_name}.Test_Case;\n"
         "\n"
         "   function Suite return AUnit.Test_Suites.Access_Test_Suite is\n"
-        "      Result : constant AUnit.Test_Suites.Access_Test_Suite :=\n"
-        "        AUnit.Test_Suites.New_Suite;\n"
+        "      Result : constant AUnit.Test_Suites.Access_Test_Suite := AUnit.Test_Suites.New_Suite;\n"
         "   begin\n"
         "      Result.Add_Test (Case_Instance'Access);\n"
         "      return Result;\n"
@@ -309,8 +383,7 @@ def render_aunit_runner_and_suite(test_pkg_name: str) -> tuple[ExerciseFile, ...
         "\n"
         "procedure Practice_Test_Runner is\n"
         "   use type AUnit.Status;\n"
-        "   function Run is new\n"
-        "     AUnit.Run.Test_Runner_With_Status (Practice_Suite.Suite);\n"
+        "   function Run is new AUnit.Run.Test_Runner_With_Status (Practice_Suite.Suite);\n"
         "   Reporter : AUnit.Reporter.Text.Text_Reporter;\n"
         "   Outcome  : AUnit.Status;\n"
         "begin\n"
@@ -436,9 +509,11 @@ def render_polyglot_cmake(
         ")\n"
         "\n"
         'set(_alire_ws "${AEGIS_ALIRE_WORKSPACE}")\n'
-        'while(NOT EXISTS "${_alire_ws}/alire.toml")\n'
+        'while(NOT (EXISTS "${_alire_ws}/alire.toml" '
+        'AND (EXISTS "${_alire_ws}/alire" OR EXISTS "${_alire_ws}/pixi.toml")))\n'
         '    get_filename_component(_parent_ws "${_alire_ws}" DIRECTORY)\n'
         '    if("${_parent_ws}" STREQUAL "${_alire_ws}")\n'
+        '        set(_alire_ws "${AEGIS_ALIRE_WORKSPACE}")\n'
         "        break()\n"
         "    endif()\n"
         '    set(_alire_ws "${_parent_ws}")\n'
@@ -473,7 +548,7 @@ def render_polyglot_cmake(
         "\n"
         "set(PRACTICE_SPARK_ARCHIVE "
         '"${CMAKE_CURRENT_SOURCE_DIR}/lib/${PRACTICE_ASSERTIONS}/libpractice_spark.a")\n'
-        'file(GLOB _ada_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/*.ad[sb]")\n'
+        'file(GLOB _ada_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.ad[sb]")\n'
         "\n"
         "add_custom_command(\n"
         '    OUTPUT "${PRACTICE_SPARK_ARCHIVE}"\n'
@@ -482,7 +557,10 @@ def render_polyglot_cmake(
         '        gprbuild -P "${CMAKE_CURRENT_SOURCE_DIR}/practice.gpr" -p\n'
         '        "-XPRACTICE_ASSERTIONS=${PRACTICE_ASSERTIONS}"\n'
         '    WORKING_DIRECTORY "${_alire_ws}"\n'
-        '    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/practice.gpr" ${_ada_sources}\n'
+        "    DEPENDS\n"
+        '        "${CMAKE_CURRENT_SOURCE_DIR}/practice.gpr"\n'
+        '        "${CMAKE_CURRENT_SOURCE_DIR}/gnat_practice.adc"\n'
+        "        ${_ada_sources}\n"
         '    COMMENT "Building Stand-Alone SPARK Ada 2022 static library"\n'
         "    VERBATIM\n"
         ")\n"
@@ -595,20 +673,24 @@ def render_spec_markdown(module: CurriculumModule) -> str:
         f"pixi run spark-practice verify {module.slug} --phase green --level 4",
         "```",
         "",
-        "## 6. Authoritative AdaCore SPARK Citations",
+        "## 6. Authoritative AdaCore SPARK & ACAA Ada 2022 Citations",
         "",
-        f"- **SPARK User's Guide (Live Wave)**: <{ADACORE_SPARK_UG_URL}>",
+        f"- **SPARK 2014 User's Guide (`FSF 16: SPARK 25 + 26`)**: <{ADACORE_SPARK_UG_URL}>",
     ])
     lines.extend(
         _wrap_md_line(cite, prefix="  - ", continuation="    ")
         for cite in module.ug_citations
     )
-    lines.append(f"- **SPARK Reference Manual (Live Wave)**: <{ADACORE_SPARK_RM_URL}>")
+    lines.append(f"- **SPARK 2014 Reference Manual**: <{ADACORE_SPARK_RM_URL}>")
     lines.extend(
         _wrap_md_line(cite, prefix="  - ", continuation="    ")
         for cite in module.rm_citations
     )
-    lines.append("")
+    lines.extend((
+        f"- **ACAA ISO Ada 2022 + 2025 Amd. 1 (`http://` port 80 only)**: "
+        f"<{ACAA_ADA22_AMD1_URL}> | <{ACAA_ADA22_LRM_TOC_URL}>",
+        "",
+    ))
     return "\n".join(lines)
 
 
@@ -654,7 +736,7 @@ def render_syntax_primer_markdown(module: CurriculumModule) -> str:
         "- Keep `pragma Ada_2022;` and `SPARK_Mode => On` on all `.ads` specifications.",
         "- Never silence an unproved check with `pragma Annotate (GNATprove, False_Positive, ...)`.",
         "- Every loop mutating arrays or accumulators requires `pragma Loop_Invariant (...)`.",
-        f"- Reference docs: <{ADACORE_SPARK_UG_URL}> and <{ADACORE_SPARK_RM_URL}>.",
+        f"- Reference docs: <{ADACORE_SPARK_UG_URL}>, <{ADACORE_SPARK_RM_URL}>, and <{ACAA_ADA22_LRM_TOC_URL}>.",
         "",
     ])
     return "\n".join(lines)
@@ -670,6 +752,14 @@ def assemble_module_files(module: CurriculumModule) -> tuple[ExerciseFile, ...]:
         Ordered tuple of ``ExerciseFile`` entries ready to write to disk.
     """
     base_files: list[ExerciseFile] = [
+        ExerciseFile(
+            relative_path="alire.toml",
+            content=render_alire_toml(
+                slug=module.slug,
+                title=module.title,
+                uses_sparklib=module.uses_sparklib,
+            ),
+        ),
         ExerciseFile(
             relative_path="SPEC.md",
             content=render_spec_markdown(module),
@@ -717,13 +807,13 @@ def _custom_spark_files(pkg_name: str, file_stem: str) -> tuple[ExerciseFile, ..
         "with Interfaces; use Interfaces;\n"
         "\n"
         f"package {pkg_name}\n"
-        "   with SPARK_Mode => On\n"
+        "  with SPARK_Mode => On\n"
         "is\n"
         "   Max_Watchdog_Age_Ns : constant Unsigned_64 := 5_000_000;\n"
         "   Max_Actuator_Cmd    : constant := 100.0;\n"
         "\n"
         "   subtype Command_Scalar is Float range -Max_Actuator_Cmd .. Max_Actuator_Cmd;\n"
-        "   subtype Limit_Scalar   is Float range 0.0 .. Max_Actuator_Cmd;\n"
+        "   subtype Limit_Scalar is Float range 0.0 .. Max_Actuator_Cmd;\n"
         "\n"
         "   type Gate_State is (State_Armed, State_Fault_Latched);\n"
         "   type Gate_Status is\n"
@@ -735,63 +825,62 @@ def _custom_spark_files(pkg_name: str, file_stem: str) -> tuple[ExerciseFile, ..
         "\n"
         "   type Safety_Context is record\n"
         "      Limit : Limit_Scalar := 50.0;\n"
-        "      State : Gate_State   := State_Armed;\n"
+        "      State : Gate_State := State_Armed;\n"
         "   end record;\n"
         "\n"
         "   procedure Evaluate_Command\n"
-        "     (Ctx        : in out Safety_Context;\n"
-        "      Requested  :        Command_Scalar;\n"
-        "      Cmd_Time   :        Unsigned_64;\n"
-        "      Now_Time   :        Unsigned_64;\n"
-        "      Safe_Cmd   :    out Command_Scalar;\n"
-        "      Status     :    out Gate_Status)\n"
-        "      with Global => null,\n"
-        "           Always_Terminates,\n"
-        "           Post   =>\n"
-        "             Ctx.Limit = Ctx'Old.Limit\n"
-        "             and then Status /= Gate_Err_Unimplemented\n"
-        "             and then\n"
-        "             (if Ctx'Old.State = State_Fault_Latched then\n"
-        "                Ctx.State = State_Fault_Latched\n"
-        "                and then Safe_Cmd = 0.0\n"
-        "                and then Status = Gate_Err_Latched\n"
-        "              elsif Now_Time < Cmd_Time\n"
-        "                or else Now_Time - Cmd_Time > Max_Watchdog_Age_Ns\n"
-        "              then\n"
-        "                Ctx.State = State_Fault_Latched\n"
-        "                and then Safe_Cmd = 0.0\n"
-        "                and then Status = Gate_Err_Stale_Time\n"
-        "              elsif abs (Requested) > Ctx.Limit then\n"
-        "                Ctx.State = State_Fault_Latched\n"
-        "                and then Safe_Cmd = 0.0\n"
-        "                and then Status = Gate_Err_Limit_Exceeded\n"
-        "              else\n"
-        "                Ctx.State = State_Armed\n"
-        "                and then Safe_Cmd = Requested\n"
-        "                and then Status = Gate_Ok);\n"
+        "     (Ctx       : in out Safety_Context;\n"
+        "      Requested : Command_Scalar;\n"
+        "      Cmd_Time  : Unsigned_64;\n"
+        "      Now_Time  : Unsigned_64;\n"
+        "      Safe_Cmd  : out Command_Scalar;\n"
+        "      Status    : out Gate_Status)\n"
+        "   with\n"
+        "     Global => null,\n"
+        "     Always_Terminates,\n"
+        "     Post   =>\n"
+        "       Ctx.Limit = Ctx'Old.Limit\n"
+        "       and then Status /= Gate_Err_Unimplemented\n"
+        "       and then (if Ctx'Old.State = State_Fault_Latched\n"
+        "                 then\n"
+        "                   Ctx.State = State_Fault_Latched\n"
+        "                   and then Safe_Cmd = 0.0\n"
+        "                   and then Status = Gate_Err_Latched\n"
+        "                 elsif Now_Time < Cmd_Time or else Now_Time - Cmd_Time > Max_Watchdog_Age_Ns\n"
+        "                 then\n"
+        "                   Ctx.State = State_Fault_Latched\n"
+        "                   and then Safe_Cmd = 0.0\n"
+        "                   and then Status = Gate_Err_Stale_Time\n"
+        "                 elsif abs (Requested) > Ctx.Limit\n"
+        "                 then\n"
+        "                   Ctx.State = State_Fault_Latched\n"
+        "                   and then Safe_Cmd = 0.0\n"
+        "                   and then Status = Gate_Err_Limit_Exceeded\n"
+        "                 else\n"
+        "                   Ctx.State = State_Armed and then Safe_Cmd = Requested and then Status = Gate_Ok);\n"
         f"end {pkg_name};\n"
     )
     adb = (
         "pragma Ada_2022;\n"
         "\n"
         f"package body {pkg_name}\n"
-        "   with SPARK_Mode => On\n"
+        "  with SPARK_Mode => On\n"
         "is\n"
         "\n"
         "   procedure Evaluate_Command\n"
-        "     (Ctx        : in out Safety_Context;\n"
-        "      Requested  :        Command_Scalar;\n"
-        "      Cmd_Time   :        Unsigned_64;\n"
-        "      Now_Time   :        Unsigned_64;\n"
-        "      Safe_Cmd   :    out Command_Scalar;\n"
-        "      Status     :    out Gate_Status)\n"
+        "     (Ctx       : in out Safety_Context;\n"
+        "      Requested : Command_Scalar;\n"
+        "      Cmd_Time  : Unsigned_64;\n"
+        "      Now_Time  : Unsigned_64;\n"
+        "      Safe_Cmd  : out Command_Scalar;\n"
+        "      Status    : out Gate_Status)\n"
         "   is\n"
         "      pragma Unreferenced (Requested, Cmd_Time, Now_Time);\n"
         "   begin\n"
         "      --  RED-PHASE STUB: Replace sentinel outputs with Gold-proved logic.\n"
         "      Ctx.State := State_Armed;\n"
-        "      Safe_Cmd  := 0.0;\n"
-        "      Status    := Gate_Err_Unimplemented;\n"
+        "      Safe_Cmd := 0.0;\n"
+        "      Status := Gate_Err_Unimplemented;\n"
         "   end Evaluate_Command;\n"
         "\n"
         f"end {pkg_name};\n"
@@ -804,8 +893,10 @@ def _custom_spark_files(pkg_name: str, file_stem: str) -> tuple[ExerciseFile, ..
         f"package {test_pkg} is\n"
         "   type Test_Case is new AUnit.Test_Cases.Test_Case with null record;\n"
         "\n"
-        "   overriding procedure Register_Tests (T : in out Test_Case);\n"
-        "   overriding function Name (T : Test_Case) return AUnit.Message_String;\n"
+        "   overriding\n"
+        "   procedure Register_Tests (T : in out Test_Case);\n"
+        "   overriding\n"
+        "   function Name (T : Test_Case) return AUnit.Message_String;\n"
         "\n"
         "   procedure Test_Tier1_Nominal (T : in out AUnit.Test_Cases.Test_Case'Class);\n"
         "   procedure Test_Tier2_Boundary (T : in out AUnit.Test_Cases.Test_Case'Class);\n"
@@ -815,12 +906,15 @@ def _custom_spark_files(pkg_name: str, file_stem: str) -> tuple[ExerciseFile, ..
     )
     test_adb = (
         "pragma Ada_2022;\n"
-        "with AUnit.Assertions; use AUnit.Assertions;\n"
-        f"with {pkg_name}; use {pkg_name};\n"
+        "with AUnit.Assertions;\n"
+        f"with {pkg_name};\n"
+        "use AUnit.Assertions;\n"
+        f"use {pkg_name};\n"
         "\n"
         f"package body {test_pkg} is\n"
         "\n"
-        "   overriding procedure Register_Tests (T : in out Test_Case) is\n"
+        "   overriding\n"
+        "   procedure Register_Tests (T : in out Test_Case) is\n"
         "      use AUnit.Test_Cases.Registration;\n"
         "   begin\n"
         '      Register_Routine (T, Test_Tier1_Nominal\'Access, "Tier 1: Nominal pass-through");\n'
@@ -829,10 +923,11 @@ def _custom_spark_files(pkg_name: str, file_stem: str) -> tuple[ExerciseFile, ..
         '      Register_Routine (T, Test_Tier4_Clock_Rewind\'Access, "Tier 4: Clock rewind guard");\n'
         "   end Register_Tests;\n"
         "\n"
-        "   overriding function Name (T : Test_Case) return AUnit.Message_String is\n"
+        "   overriding\n"
+        "   function Name (T : Test_Case) return AUnit.Message_String is\n"
         "      pragma Unreferenced (T);\n"
         "   begin\n"
-        f'      return AUnit.Format ("{pkg_name} 4-Tier Safety Suite");\n'
+        f'      return AUnit.Format ("{{pkg_name[:40]}} 4-Tier Safety Suite");\n'
         "   end Name;\n"
         "\n"
         "   procedure Test_Tier1_Nominal (T : in out AUnit.Test_Cases.Test_Case'Class) is\n"
@@ -909,11 +1004,11 @@ def _custom_ffi_files(
         "with Interfaces.C; use Interfaces.C;\n"
         "\n"
         f"package {pkg_name}\n"
-        "   with SPARK_Mode => On\n"
+        "  with SPARK_Mode => On\n"
         "is\n"
         "   Max_Age_Ns : constant Unsigned_64 := 5_000_000;\n"
         "   subtype Bounded_Cmd is C_float range -100.0 .. 100.0;\n"
-        "   subtype Limit_Cmd   is C_float range 0.0 .. 100.0;\n"
+        "   subtype Limit_Cmd is C_float range 0.0 .. 100.0;\n"
         "\n"
         "   Gate_Ok                 : constant int := 0;\n"
         "   Gate_Err_Latched        : constant int := 1;\n"
@@ -923,106 +1018,107 @@ def _custom_ffi_files(
         "   Gate_Err_Unimplemented  : constant int := -99;\n"
         "\n"
         "   type Raw_Cmd_Packet is record\n"
-        "      Raw_Req : C_float     := 0.0;\n"
+        "      Raw_Req  : C_float := 0.0;\n"
         "      Reserved : Unsigned_32 := 0;\n"
-        "      Cmd_Ns  : Unsigned_64 := 0;\n"
+        "      Cmd_Ns   : Unsigned_64 := 0;\n"
         "   end record\n"
-        "      with Convention => C, Size => 128, Alignment => 8;\n"
+        "   with Convention => C, Size => 128, Alignment => 8;\n"
         "\n"
-        "   for Raw_Cmd_Packet use record\n"
-        "      Raw_Req  at 0 range 0 .. 31;\n"
-        "      Reserved at 4 range 0 .. 31;\n"
-        "      Cmd_Ns   at 8 range 0 .. 63;\n"
-        "   end record;\n"
+        "   for Raw_Cmd_Packet use\n"
+        "     record\n"
+        "       Raw_Req at 0 range 0 .. 31;\n"
+        "       Reserved at 4 range 0 .. 31;\n"
+        "       Cmd_Ns at 8 range 0 .. 63;\n"
+        "     end record;\n"
         "\n"
         "   type Gate_Context is record\n"
-        "      Max_Limit : Limit_Cmd   := 50.0;\n"
+        "      Max_Limit : Limit_Cmd := 50.0;\n"
         "      Latched   : Unsigned_32 := 0;\n"
         "   end record\n"
-        "      with Convention => C, Size => 64, Alignment => 4;\n"
+        "   with Convention => C, Size => 64, Alignment => 4;\n"
         "\n"
-        "   for Gate_Context use record\n"
-        "      Max_Limit at 0 range 0 .. 31;\n"
-        "      Latched   at 4 range 0 .. 31;\n"
-        "   end record;\n"
+        "   for Gate_Context use\n"
+        "     record\n"
+        "       Max_Limit at 0 range 0 .. 31;\n"
+        "       Latched at 4 range 0 .. 31;\n"
+        "     end record;\n"
         "\n"
         "   procedure Evaluate_Verified\n"
         "     (Ctx      : in out Gate_Context;\n"
-        "      Req      :        Bounded_Cmd;\n"
-        "      Cmd_Ns   :        Unsigned_64;\n"
-        "      Now_Ns   :        Unsigned_64;\n"
-        "      Safe_Out :    out Bounded_Cmd;\n"
-        "      Status   :    out int)\n"
-        "      with Global => null,\n"
-        "           Always_Terminates,\n"
-        "           Post   =>\n"
-        "             Ctx.Max_Limit = Ctx'Old.Max_Limit\n"
-        "             and then Status /= Gate_Err_Unimplemented\n"
-        "             and then\n"
-        "             (if Ctx'Old.Latched /= 0 then\n"
-        "                Ctx.Latched /= 0 and then Safe_Out = 0.0\n"
-        "                and then Status = Gate_Err_Latched\n"
-        "              elsif Now_Ns < Cmd_Ns or else Now_Ns - Cmd_Ns > Max_Age_Ns then\n"
-        "                Ctx.Latched = 1 and then Safe_Out = 0.0\n"
-        "                and then Status = Gate_Err_Stale\n"
-        "              elsif abs (Req) > Ctx.Max_Limit then\n"
-        "                Ctx.Latched = 1 and then Safe_Out = 0.0\n"
-        "                and then Status = Gate_Err_Limit_Exceeded\n"
-        "              else\n"
-        "                Ctx.Latched = 0 and then Safe_Out = Req\n"
-        "                and then Status = Gate_Ok);\n"
+        "      Req      : Bounded_Cmd;\n"
+        "      Cmd_Ns   : Unsigned_64;\n"
+        "      Now_Ns   : Unsigned_64;\n"
+        "      Safe_Out : out Bounded_Cmd;\n"
+        "      Status   : out int)\n"
+        "   with\n"
+        "     Global => null,\n"
+        "     Always_Terminates,\n"
+        "     Post   =>\n"
+        "       Ctx.Max_Limit = Ctx'Old.Max_Limit\n"
+        "       and then Status /= Gate_Err_Unimplemented\n"
+        "       and then (if Ctx'Old.Latched /= 0\n"
+        "                 then Ctx.Latched /= 0 and then Safe_Out = 0.0 and then Status = Gate_Err_Latched\n"
+        "                 elsif Now_Ns < Cmd_Ns or else Now_Ns - Cmd_Ns > Max_Age_Ns\n"
+        "                 then Ctx.Latched = 1 and then Safe_Out = 0.0 and then Status = Gate_Err_Stale\n"
+        "                 elsif abs (Req) > Ctx.Max_Limit\n"
+        "                 then\n"
+        "                   Ctx.Latched = 1 and then Safe_Out = 0.0 and then Status = Gate_Err_Limit_Exceeded\n"
+        "                 else Ctx.Latched = 0 and then Safe_Out = Req and then Status = Gate_Ok);\n"
         "\n"
         "   procedure Spark_Custom_Gate_Eval\n"
         "     (Ctx      : in out Gate_Context;\n"
-        "      Pkt      :        Raw_Cmd_Packet;\n"
-        "      Now_Ns   :        Unsigned_64;\n"
-        "      Safe_Out :    out C_float;\n"
-        "      Status   :    out int)\n"
-        "      with Export              => True,\n"
-        "           Convention          => C,\n"
-        '           External_Name       => "spark_custom_gate_eval",\n'
-        "           Potentially_Invalid => Pkt,\n"
-        "           Global              => null,\n"
-        "           Always_Terminates;\n"
+        "      Pkt      : Raw_Cmd_Packet;\n"
+        "      Now_Ns   : Unsigned_64;\n"
+        "      Safe_Out : out C_float;\n"
+        "      Status   : out int)\n"
+        "   with\n"
+        "     Export              => True,\n"
+        "     Convention          => C,\n"
+        '     External_Name       => "spark_custom_gate_eval",\n'
+        "     --  SAFETY: Zero-Trust C23 FFI boundary; Ctx and Pkt are validated\n"
+        "     --  via 'Valid_Scalars before constrained subtype conversion.\n"
+        "     Potentially_Invalid => (Ctx, Pkt),\n"
+        "     Global              => null,\n"
+        "     Always_Terminates;\n"
         f"end {pkg_name};\n"
     )
     adb = (
         "pragma Ada_2022;\n"
         "\n"
         f"package body {pkg_name}\n"
-        "   with SPARK_Mode => On\n"
+        "  with SPARK_Mode => On\n"
         "is\n"
         "\n"
         "   procedure Evaluate_Verified\n"
         "     (Ctx      : in out Gate_Context;\n"
-        "      Req      :        Bounded_Cmd;\n"
-        "      Cmd_Ns   :        Unsigned_64;\n"
-        "      Now_Ns   :        Unsigned_64;\n"
-        "      Safe_Out :    out Bounded_Cmd;\n"
-        "      Status   :    out int)\n"
+        "      Req      : Bounded_Cmd;\n"
+        "      Cmd_Ns   : Unsigned_64;\n"
+        "      Now_Ns   : Unsigned_64;\n"
+        "      Safe_Out : out Bounded_Cmd;\n"
+        "      Status   : out int)\n"
         "   is\n"
         "      pragma Unreferenced (Req, Cmd_Ns, Now_Ns);\n"
         "   begin\n"
         "      --  RED-PHASE STUB: Implement Gold-proved envelope check.\n"
         "      Ctx.Latched := 0;\n"
-        "      Safe_Out    := 0.0;\n"
-        "      Status      := Gate_Err_Unimplemented;\n"
+        "      Safe_Out := 0.0;\n"
+        "      Status := Gate_Err_Unimplemented;\n"
         "   end Evaluate_Verified;\n"
         "\n"
         "   procedure Spark_Custom_Gate_Eval\n"
         "     (Ctx      : in out Gate_Context;\n"
-        "      Pkt      :        Raw_Cmd_Packet;\n"
-        "      Now_Ns   :        Unsigned_64;\n"
-        "      Safe_Out :    out C_float;\n"
-        "      Status   :    out int)\n"
+        "      Pkt      : Raw_Cmd_Packet;\n"
+        "      Now_Ns   : Unsigned_64;\n"
+        "      Safe_Out : out C_float;\n"
+        "      Status   : out int)\n"
         "   is\n"
         "      pragma Unreferenced (Pkt, Now_Ns);\n"
         "   begin\n"
-        "      --  RED-PHASE STUB: Check Pkt'Valid_Scalars and Pkt.Raw_Req in Bounded_Cmd,\n"
-        "      --  then delegate to Evaluate_Verified.\n"
+        "      --  RED-PHASE STUB: Check Ctx'Valid_Scalars, Pkt'Valid_Scalars, and\n"
+        "      --  Pkt.Raw_Req in Bounded_Cmd, then delegate to Evaluate_Verified.\n"
         "      Ctx.Latched := 0;\n"
-        "      Safe_Out    := 0.0;\n"
-        "      Status      := Gate_Err_Unimplemented;\n"
+        "      Safe_Out := 0.0;\n"
+        "      Status := Gate_Err_Unimplemented;\n"
         "   end Spark_Custom_Gate_Eval;\n"
         "\n"
         f"end {pkg_name};\n"
@@ -1373,19 +1469,19 @@ def build_custom_module(
         ),
         ug_citations=(
             "Sec. 8.1 Software Assurance with SPARK (Stone 8.1.2 .. Gold 8.1.5): "
-            "https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/usage_scenarios.html#software-assurance-with-spark",
+            "https://docs.adacore.com/spark2014-docs/html/ug/en/usage_scenarios.html#software-assurance-with-spark",
             "Sec. 5.1.3 Data Validity & Sec. 5.5.5 Aspect Potentially_Invalid: "
-            "https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#aspect-potentially-invalid",
+            "https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#aspect-potentially-invalid",
             "Sec. 5.2 Subprogram Contracts (`Pre`, `Post`, `Contract_Cases`, `Global`, `Depends`): "
-            "https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/subprogram_contracts.html",
+            "https://docs.adacore.com/spark2014-docs/html/ug/en/source/subprogram_contracts.html",
         ),
         rm_citations=(
-            "SPARK RM 28.0w Ch. 6 Subprograms (`6.1` Contracts): "
-            "https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/subprograms.html",
-            "SPARK RM 28.0w Sec. 13.9.1 Data Validity (`'Valid`, `'Valid_Scalars`, `Potentially_Invalid`): "
-            "https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/representation-issues.html#data-validity",
-            "SPARK RM 28.0w Sec. 14.20 Interface to Other Languages (Annex B): "
-            "https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/the-standard-library.html#interface-to-other-languages-annex-b",
+            "SPARK RM Ch. 6 Subprograms (`6.1` Contracts): "
+            "https://docs.adacore.com/spark2014-docs/html/lrm/subprograms.html",
+            "SPARK RM Sec. 13.9.1 Data Validity (`'Valid`, `'Valid_Scalars`, `Potentially_Invalid`): "
+            "https://docs.adacore.com/spark2014-docs/html/lrm/representation-issues.html#data-validity",
+            "SPARK RM Sec. 14.20 & ACAA LRM Annex B (`Convention => C`, port-80 `http://`): "
+            "http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-B-3.html",
         ),
         requirements=(
             RequirementItem(

@@ -2,9 +2,11 @@
 
 An authoritative language and verification delta reference for senior ISO C23, ISO C++23, and Python 3.15 systems
 architects building deterministic physical robotics and autonomous vehicle (AV) safety supervisors. This guide omits
-introductory programming material and maps modern Ada 2022 (`-gnat2022`) and the formally verifiable SPARK subset
-(aligned with the live AdaCore Wave **SPARK `28.0w`** User's Guide and Reference Manual) directly to hardware semantics,
-SMT solver proof obligations, and C23/C++23 mental models.
+introductory programming material and maps modern Ada 2022 (`-gnat2022`,
+[ACAA Consolidated Ada 2022 + 2025 Amd. 1 LRM](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-TOC.html)) and the
+formally verifiable SPARK subset (aligned with the canonical AdaCore **SPARK 2014** User's Guide and Reference Manual
+under the **GNAT FSF 16 `SPARK 25 + SPARK 26`** language boundary) directly to hardware semantics, SMT solver proof
+obligations, and C23/C++23 mental models.
 
 For cross-language binary layout parity see [c23_cpp23_ffi_interop.md](./c23_cpp23_ffi_interop.md); for the 12-module
 syllabus see [curriculum_robotics_av.md](./curriculum_robotics_av.md); for the 4-phase proof protocol see
@@ -24,7 +26,7 @@ syllabus see [curriculum_robotics_av.md](./curriculum_robotics_av.md); for the 4
 | **Parameter Passing & Aliasing** | `const T*`, `T* restrict`, `const T&`, `T&`; manual aliasing discipline | Mutable object reference sharing (`PyObject*`) | Logical modes `in`, `out`, `in out`; overlapping mutable arguments statically rejected |
 | **Compile-Time Proofs** | `static_assert` on constant expressions and `sizeof`/`offsetof` | None at runtime; static type checking only | Deductive SMT proofs (`Why3` + `cvc5`, `z3`, `altergo`) over all reachable inputs |
 | **Real-Time Concurrency** | `<stdatomic.h>`, `pthread_mutex_t`, `std::mutex` (manual lock-order auditing) | `asyncio` or free-threaded `3.15t` locks | `pragma Profile (Jorvik)` ceiling-priority `protected` objects; static race/deadlock proof |
-| **Hardware MMIO** | `volatile uint32_t*` (conflates async R/W and side effects) | `mmap` / `ctypes` wrappers | Bit-exact record representation clauses + 4-aspect SPARK volatility (`Async_*`, `Effective_*`) + `Full_Access_Only` |
+| **Hardware MMIO** | `volatile uint32_t*` (conflates async R/W and side effects) | `mmap` / `ctypes` wrappers | Bit-exact record representation clauses + SPARK's 5 volatile properties (`Async_*`, `Effective_*`, `No_Caching`) + `Full_Access_Only` |
 
 ### 1.1 Compiler Lowering & `gnatprove` Mechanic Quick-Lookup
 
@@ -33,7 +35,7 @@ syllabus see [curriculum_robotics_av.md](./curriculum_robotics_av.md); for the 4
 | **Assignment `:=` vs. Equality `=`** (`/=`, `and then`, `or else`) | `=` assigns, `==`/`!=` compares, `&&`/`\|\|` short-circuits. | `=` binds (`:=` walrus), `==`/`!=`, `and`/`or` short-circuit. | `=` is purely relational. Use `and then` / `or else` to guard division or index bounds in VCs (`and`/`or` evaluate both sides!). |
 | **Strong Nominal Types & Subtypes** (`range`/`mod`/`delta`, `subtype`) | `typedef` / `using` are weak aliases; implicit promotions widen/change sign. | `NewType` checked statically only; arbitrary-precision `int` at runtime. | Distinct `type` definitions never mix without explicit `Target_Type (Expr)`. `mod 2**N` wraps; `range Lo .. Hi` proves no overflow. |
 | **Constrained `Float range Lo .. Hi`** | `float` / `double` include `NaN` and `±Inf`; requires manual `isfinite()`. | `float` includes `nan` / `inf`; `math.isfinite()` checked dynamically. | Any constrained SPARK float subtype statically excludes IEEE-754 `NaN` and `±Inf`. Silver AoRTE proves no op overflows or yields `NaN`. |
-| **`'Valid`, `'Valid_Scalars` & `Potentially_Invalid` FFI Ingress** | Manual `isfinite(x)` + enum switch bounds checks on untrusted wire structs. | `pydantic` / schema validation at deserialization boundaries. | In SPARK `28.0w` (UG 5.1.3 & 5.5.5, RM 13.9.1), `'Valid` is assumed `True` unless carrying `Potentially_Invalid` on raw FFI ingress. |
+| **`'Valid`, `'Valid_Scalars` & `Potentially_Invalid` FFI Ingress** | Manual `isfinite(x)` + enum switch bounds checks on untrusted wire structs. | `pydantic` / schema validation at deserialization boundaries. | In SPARK 26 / FSF 16 (UG 5.1.3 & 5.5.5, RM 13.9.1), `'Valid` is assumed `True` unless carrying `Potentially_Invalid` on raw FFI ingress. |
 | **Parameter Modes (`in`, `out`, `in out`) & Anti-Aliasing** | `const T*` / `T` (`in`), `T* restrict` (`out`/`in out`), `T&` (aliasing legal). | Object-reference sharing; mutation is implicit. | Modes state dataflow intent; compiler selects by-copy vs. by-reference. SPARK statically bans overlapping mutable actuals at call sites. |
 | **Ada 2022 `@`, `[]`, and `with delta` Aggregates** | Compound `x += d`, `{}` / `std::array` init, C99 designated init. | `dataclasses.replace(old, state=FAULT)` and comprehensions. | `@` aliases LHS target (RM 5.2). `[others => 0.0]` zero-fills arrays. `(Env'Old with delta State => Fault)` states frame conditions. |
 | **Ada 2022 `declare` Expressions & Expression Functions** | Immediately-invoked `constexpr` lambda `[&]{ const auto d = ...; return ...; }()`. | Walrus bindings or pure helper functions. | Pure local constants (`(declare D : constant ... := ...; begin ...)` — UG 5.5.13) in `Pre`/`Post`. Spec expression functions inline in VCs. |
@@ -42,7 +44,7 @@ syllabus see [curriculum_robotics_av.md](./curriculum_robotics_av.md); for the 4
 | **`Loop_Invariant`, `Loop_Variant` & `Always_Terminates`** | Comments or debug `assert()` inside bounded `for` loops. | Runtime loop assertions; no static termination proof. | SMT solvers cut loops at the invariant (UG 7.7): state both progress (`First .. I`) AND unmodified suffix frame properties + `Loop_Variant`. |
 | **`Ghost` Code (`with Ghost => Static`) & `SPARK.Lemmas`** | `#ifndef NDEBUG` shadow fields (risking ODR/ABI drift in structs). | Test-only helper predicates and reference model classes. | `Ghost => Static` proves non-interference (UG 5.5.15, RM 6.9) and strips to **zero symbols, instructions, and RAM** in compiled archives. |
 | **`pragma Profile (Jorvik)` `protected` Objects** | `std::mutex` + `PTHREAD_PRIO_PROTECT` (`ABSL_GUARDED_BY`). | `threading.Lock` / `asyncio.Lock` (dynamic deadlock risk). | Immediate Priority Ceiling Locking + `Partition_Elaboration_Policy (Sequential)` (UG 5.10, RM 14.22) proves zero data races and deadlocks. |
-| **Bit-Exact Record Layout & 4-Aspect Volatile MMIO** | `volatile uint32_t*` + shift/mask macros (C bitfields impl-defined). | `ctypes.LittleEndianStructure` / `struct.unpack_from`. | `at Byte range Lo .. Hi` + `Low_Order_First` + `Full_Access_Only`. `Async_*` & `Effective_*` model exact FIFO/status MMIO side effects. |
+| **Bit-Exact Record Layout & 5-Property Volatile MMIO** | `volatile uint32_t*` + shift/mask macros (C bitfields impl-defined). | `ctypes.LittleEndianStructure` / `struct.unpack_from`. | `at Byte range Lo .. Hi` + `Low_Order_First` + `Full_Access_Only`. 5 properties (`Async_*`, `Effective_*`, `No_Caching`; 9 legal combos) model exact MMIO/glitch semantics. |
 | **Zero-Copy `Convention => C` & C++23 `std::expected` FFI** | `extern "C"` ABI header + `static_assert(sizeof/offsetof)` + RAII wrapper. | `ctypes.Structure` / `nanobind` zero-copy buffer protocol. | `Convention => C` + `Library_Auto_Init => "True"` exports deterministic symbols; `Import` specs pair truthful `Global` over thin FFI bodies. |
 
 ---
@@ -53,8 +55,8 @@ syllabus see [curriculum_robotics_av.md](./curriculum_robotics_av.md); for the 4
 
 Unlike C23/C++23 headers—which are textually pasted via `#include`—an Ada package specification (`.ads`) is a
 first-class semantic contract boundary
-([SPARK RM 7.1](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/packages.html#package-specifications-and-declarations),
-[SPARK UG 4.1](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/spark_mode.html#mixing-spark-code-and-ada-code)).
+([SPARK RM 7.1](https://docs.adacore.com/spark2014-docs/html/lrm/packages.html#package-specifications-and-declarations),
+[SPARK UG 4.1](https://docs.adacore.com/spark2014-docs/html/ug/en/spark_mode.html#mixing-spark-code-and-ada-code)).
 When `gnatprove` verifies a caller, it reads **only** the callee's `.ads` specification (`Global`, `Depends`, `Pre`,
 `Post`, `Contract_Cases`, and expression functions) without inspecting the `.adb` implementation body.
 
@@ -116,7 +118,7 @@ end Steer_Limiter;
 
 Ada strictly separates state mutation from logical propositions and distinguishes eager boolean operators from
 short-circuit control forms
-([SPARK RM 4.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/names-and-expressions.html#operators-and-expression-evaluation)):
+([SPARK RM 4.5](https://docs.adacore.com/spark2014-docs/html/lrm/names-and-expressions.html#operators-and-expression-evaluation)):
 
 - **Assignment vs. Equality**: `State := State_Active;` mutates `State`. `State = State_Active` is a pure boolean test
   (making accidental `if (state = ACTIVE)` bugs a compile-time syntax error).
@@ -158,8 +160,8 @@ end if;
 In C23 and C++23, `typedef float torque_nm_t;` and `using VelocityRadPerSec = float;` create type aliases that remain
 implicitly interchangeable—allowing an engineer to pass radians per second into a Newton-meter parameter silently. Ada
 2022 enforces **nominal typing**
-([SPARK UG 5.4.1](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/type_contracts.html#scalar-ranges),
-[SPARK RM 3.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/declarations-and-types.html#scalar-types)):
+([SPARK UG 5.4.1](https://docs.adacore.com/spark2014-docs/html/ug/en/source/type_contracts.html#scalar-ranges),
+[SPARK RM 3.5](https://docs.adacore.com/spark2014-docs/html/lrm/declarations-and-types.html#scalar-types)):
 
 ```cpp
 // ISO C++23: Aliases do NOT prevent unit-mixing bugs unless wrapped in custom structs
@@ -199,7 +201,7 @@ downstream PID controllers because `NaN == NaN` is `false` and clamping `fminf(f
 platform-vary unless explicit `isfinite()` checks guard every stage.
 
 In SPARK
-([SPARK UG Appendix I](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/appendix/semantics_of_floating_point_operations.html)),
+([SPARK UG Appendix I](https://docs.adacore.com/spark2014-docs/html/ug/en/appendix/semantics_of_floating_point_operations.html)),
 **every constrained floating-point type or subtype statically excludes `NaN`, `+Inf`, and `-Inf`**. Even the full finite
 subtype `subtype Finite_Float is Float range Float'First .. Float'Last;` contains only finite IEEE-754 numbers:
 
@@ -217,24 +219,26 @@ subtype `subtype Finite_Float is Float range Float'First .. Float'Last;` contain
 
 Attributes query static type bounds, runtime representation validity, or pre-call proof snapshots via the `'Attribute`
 tick syntax
-([SPARK RM 4.1.4](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/names-and-expressions.html#attributes),
-[SPARK UG 5.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html)):
+([SPARK RM 4.1.4](https://docs.adacore.com/spark2014-docs/html/lrm/names-and-expressions.html#attributes),
+[SPARK UG 5.5](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html)):
 
 | Attribute | Context | Systems & Proof Semantics | Live Documentation Citation |
 | :--- | :--- | :--- | :--- |
-| `X'Valid` / `R'Valid_Scalars` | Runtime FFI / DMA ingress | Returns `True` iff scalar `X` (or every scalar subcomponent of composite `R`) holds finite, in-range representation bits (rejects `NaN`, `±Inf`, and corrupt enum bits). | [SPARK UG 5.1.3](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/language_restrictions.html#data-validity), [UG 5.5.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#aspect-potentially-invalid), [RM 13.9.1](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/representation-issues.html#data-validity) |
-| `X'Old` | `Post`, `Contract_Cases` | Snapshot of `in out` or global variable `X` upon subprogram entry. Cannot be evaluated conditionally on potentially invalid prefixes unless guarded. | [SPARK UG 5.5.7](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#attribute-old) |
-| `X'Loop_Entry` | `Loop_Invariant`, assertions inside loop | Snapshot of `X` at the moment execution entered the enclosing loop (before iteration 1). | [SPARK UG 5.5.6](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#attribute-loop-entry) |
-| `Fn'Result` | Function `Post` / `Contract_Cases` | Refers to the value returned by function `Fn`. | [SPARK UG 5.5.9](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#attribute-result) |
-| `A'First`, `A'Last` | Arrays & scalar types | Lower and upper index bounds (or minimum/maximum representable scalar values). | [SPARK RM 3.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/declarations-and-types.html#scalar-types), [RM 3.6](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/declarations-and-types.html#array-types) |
-| `A'Range`, `A'Length` | Arrays | `A'First .. A'Last` iteration range (`for I in A'Range loop`) and element count (`A'Length`). | [SPARK RM 3.6](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/declarations-and-types.html#array-types) |
+| `X'Valid` / `R'Valid_Scalars` | Runtime FFI / DMA ingress | Returns `True` iff scalar `X` (or every scalar subcomponent of composite `R`) holds finite, in-range representation bits (rejects `NaN`, `±Inf`, and corrupt enum bits). | [SPARK UG 5.1.3](https://docs.adacore.com/spark2014-docs/html/ug/en/source/language_restrictions.html#data-validity), [UG 5.5.5](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#aspect-potentially-invalid), [RM 13.9.1](https://docs.adacore.com/spark2014-docs/html/lrm/representation-issues.html#data-validity) |
+| `X'Old` | `Post`, `Contract_Cases` | Snapshot of `in out` or global variable `X` upon subprogram entry. Cannot be evaluated conditionally on potentially invalid prefixes unless guarded. | [SPARK UG 5.5.7](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#attribute-old) |
+| `X'Loop_Entry` | `Loop_Invariant`, assertions inside loop | Snapshot of `X` at the moment execution entered the enclosing loop (before iteration 1). | [SPARK UG 5.5.6](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#attribute-loop-entry) |
+| `Fn'Result` | Function `Post` / `Contract_Cases` | Refers to the value returned by function `Fn`. | [SPARK UG 5.5.9](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#attribute-result) |
+| `A'First`, `A'Last` | Arrays & scalar types | Lower and upper index bounds (or minimum/maximum representable scalar values). | [SPARK RM 3.5](https://docs.adacore.com/spark2014-docs/html/lrm/declarations-and-types.html#scalar-types), [RM 3.6](https://docs.adacore.com/spark2014-docs/html/lrm/declarations-and-types.html#array-types) |
+| `A'Range`, `A'Length` | Arrays | `A'First .. A'Last` iteration range (`for I in A'Range loop`) and element count (`A'Length`). | [SPARK RM 3.6](https://docs.adacore.com/spark2014-docs/html/lrm/declarations-and-types.html#array-types) |
 
 > [!IMPORTANT]
-> In SPARK `28.0w`, all initialized pure-SPARK objects are statically assumed valid, so `gnatprove` folds `X'Valid` to
-> `True` (emitting `attribute "Valid" is assumed to return True`) **unless** the object or formal parameter explicitly
-> carries aspect **`with Potentially_Invalid`**
-> ([SPARK UG 5.5.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#aspect-potentially-invalid),
-> [RM 13.9.1](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/representation-issues.html#data-validity))
+> In SPARK 26 (`gnatprove >= 16.2.0`), all initialized pure-SPARK objects are statically assumed valid, so `gnatprove`
+> folds `X'Valid` to `True` (emitting `attribute "Valid" is assumed to return True`) **unless** the object or composite
+> formal parameter explicitly carries aspect **`with Potentially_Invalid`** (preceded within 3 lines by `--  SAFETY:`;
+> on subprogram formal parameters GNAT 16 requires composite types, so pass raw C scalar enums via fixed-width
+> `Unsigned_32` wrappers or composite ingress records)
+> ([SPARK UG 5.5.5](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#aspect-potentially-invalid),
+> [RM 13.9.1](https://docs.adacore.com/spark2014-docs/html/lrm/representation-issues.html#data-validity))
 > or resides in a C23/DMA ingress wrapper (see [c23_cpp23_ffi_interop.md](./c23_cpp23_ffi_interop.md)).
 
 ---
@@ -246,7 +250,7 @@ tick syntax
 In C23/C++23, engineers manually choose pass-by-value (`T`), read-only pointer/reference (`const T*` / `const T&`), or
 mutable pointer/reference (`T*` / `T&`), mixing data-flow intent with ABI calling convention. In Ada 2022, parameter
 modes express **pure data-flow direction**
-([SPARK RM 6.2](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/subprograms.html#formal-parameter-modes)),
+([SPARK RM 6.2](https://docs.adacore.com/spark2014-docs/html/lrm/subprograms.html#formal-parameter-modes)),
 while the compiler chooses register copy vs. hidden reference automatically (scalars by copy; large records/arrays by
 reference):
 
@@ -265,8 +269,8 @@ reference):
 
 In C and C++, nothing stops a caller from passing overlapping pointers `filter_joints(&buf, &buf)`, silently breaking
 invariants unless `restrict` is manually obeyed. SPARK enforces **compile-time anti-aliasing** on all procedure calls
-([SPARK RM 6.4.2](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/subprograms.html#anti-aliasing),
-[SPARK UG 5.1.6](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/language_restrictions.html#absence-of-interferences)):
+([SPARK RM 6.4.2](https://docs.adacore.com/spark2014-docs/html/lrm/subprograms.html#anti-aliasing),
+[SPARK UG 5.1.6](https://docs.adacore.com/spark2014-docs/html/ug/en/source/language_restrictions.html#absence-of-interferences)):
 
 1. Two mutable (`out` or `in out`) parameters may **never** refer to overlapping objects or subcomponents.
 2. A mutable (`out` or `in out`) parameter may **never** overlap an `in` parameter passed by reference or a global
@@ -295,13 +299,13 @@ Ada 2022 (`pragma Ada_2022;`) removes historical verbosity while preserving 100%
 
 - **Target Name `@`**: Inside an assignment statement, `@` stands for the evaluated left-hand side target with zero
   additional SPARK restrictions
-  ([SPARK RM 5.2](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/statements.html#assignment-statements)),
-  eliminating duplicate index bounds checks and visual clutter (analogous to compound `+=` or `clamp` updates in C++23).
+  ([SPARK RM 5.2](https://docs.adacore.com/spark2014-docs/html/lrm/statements.html#assignment-statements)), eliminating
+  duplicate index bounds checks and visual clutter (analogous to compound `+=` or `clamp` updates in C++23).
 - **Square-Bracket Aggregates**: Ada 2022 adopts `[...]` for array and container initialization (`[]` for empty
   container aggregates, `[others => 0.0]` for uniform zeroing, and `[for I in Dof_Index => ...]` for iterated component
   associations;
-  [SPARK UG 5.5.11.3](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#iterated-component-associations),
-  [RM 4.3.3–4.3.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/names-and-expressions.html#array-aggregates)).
+  [SPARK UG 5.5.11.3](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#iterated-component-associations),
+  [RM 4.3.3–4.3.5](https://docs.adacore.com/spark2014-docs/html/lrm/names-and-expressions.html#array-aggregates)).
 
 ```cpp
 // ISO C++23
@@ -321,17 +325,17 @@ Ramp_Profile    := [for J in Dof_Index => Torque_Nm (J) * 0.5];
 - **Delta Aggregates (`(Base with delta ...)` / `[Arr with delta ...]`)**: Specify functional record or array updates—
   essential in `Post` contracts to state **frame conditions** ("field `State` changed to `State_Fault_Estop`, and
   *every other field in the record remained identical to `Env'Old`*";
-  [SPARK UG 5.5.11.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#delta-aggregates),
-  [RM 4.3.4](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/names-and-expressions.html#delta-aggregates)).
-  Note that SPARK `28.0w` extends standard Ada 2022 delta aggregates in ghost/specification contexts to allow concise
-  single-delta nested subcomponent updates (e.g., `(Gate'Old with delta HSM.State => State_Fault_Estop)`).
+  [SPARK UG 5.5.11.5](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#delta-aggregates),
+  [RM 4.3.4](https://docs.adacore.com/spark2014-docs/html/lrm/names-and-expressions.html#delta-aggregates)). Note that
+  SPARK 2014 (`FSF 16: SPARK 25 + 26`) extends standard Ada 2022 delta aggregates in ghost/specification contexts to
+  allow concise single-delta nested subcomponent updates (e.g., `(Gate'Old with delta HSM.State => State_Fault_Estop)`).
 - **`declare` Expressions**: Bind local immutable constants (`constant`) or object renamings directly inside a contract
   expression
-  ([SPARK UG 5.5.13](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#declare-expressions)).
+  ([SPARK UG 5.5.13](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#declare-expressions)).
 - **Expression Functions**: Single-expression pure functions placed directly in `.ads` specs. `gnatprove` automatically
   inlines their defining expression (`Fn'Result = <expr>`) as an implicit postcondition at every call site
-  ([SPARK UG 5.5.14](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#expression-functions),
-  [RM 6.8](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/subprograms.html#expression-functions)).
+  ([SPARK UG 5.5.14](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#expression-functions),
+  [RM 6.8](https://docs.adacore.com/spark2014-docs/html/lrm/subprograms.html#expression-functions)).
 
 ```ada
 pragma Ada_2022;
@@ -375,8 +379,8 @@ end Av_Braking_Spec;
 
 At the **Bronze** tier (`--mode=flow`), `gnatprove` verifies complete initialization, absence of dead stores, and exact
 information-flow coupling
-([SPARK UG 5.2.4–5.2.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/subprogram_contracts.html#data-dependencies),
-[RM 6.1.4–6.1.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/subprograms.html#global-aspects)):
+([SPARK UG 5.2.4–5.2.5](https://docs.adacore.com/spark2014-docs/html/ug/en/source/subprogram_contracts.html#data-dependencies),
+[RM 6.1.4–6.1.5](https://docs.adacore.com/spark2014-docs/html/lrm/subprograms.html#global-aspects)):
 
 - **`Global => null`**: Certifies the subprogram touches zero package/module-level state.
 - **`Global => (Input => Config, In_Out => Latch, Output => Tx_Reg, Proof_In => Ghost_Log)`**: Partitioned access modes
@@ -390,8 +394,8 @@ information-flow coupling
 While `Pre` and `Post` mirror Hoare triples $\{P\}\ C\ \{Q\}$, safety supervisors with distinct operational regimes
 (e.g., already latched in E-Stop, stale heartbeat, out-of-envelope command, or nominal pass-through) should use
 **`Contract_Cases`**
-([SPARK UG 5.2.3](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/subprogram_contracts.html#contract-cases),
-[RM 6.1.3](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/subprograms.html#contract-cases)):
+([SPARK UG 5.2.3](https://docs.adacore.com/spark2014-docs/html/ug/en/source/subprogram_contracts.html#contract-cases),
+[RM 6.1.3](https://docs.adacore.com/spark2014-docs/html/lrm/subprograms.html#contract-cases)):
 
 ```ada
    procedure Evaluate_Ttc_Gate
@@ -436,11 +440,11 @@ While `Pre` and `Post` mirror Hoare triples $\{P\}\ C\ \{Q\}$, safety supervisor
 C/C++ engineers accustomed to bounded model checkers (CBMC) or compiler auto-vectorizers often assume `gnatprove`
 unrolls every loop. Aside from a narrow optimization for small static `for` loops with no `Loop_Invariant` and simple
 control flow
-([SPARK UG 7.7.1](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/how_to_write_loop_invariants.html#automatic-unrolling-of-simple-for-loops)),
+([SPARK UG 7.7.1](https://docs.adacore.com/spark2014-docs/html/ug/en/source/how_to_write_loop_invariants.html#automatic-unrolling-of-simple-for-loops)),
 **`gnatprove` cuts loops inductively using Hoare logic**
-([SPARK UG 7.7](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/how_to_write_loop_invariants.html),
-[UG 5.6.3](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/assertion_pragmas.html#loop-invariants),
-[RM 5.5.3](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/statements.html#loop-invariants-variants-and-entry-values)):
+([SPARK UG 7.7](https://docs.adacore.com/spark2014-docs/html/ug/en/source/how_to_write_loop_invariants.html),
+[UG 5.6.3](https://docs.adacore.com/spark2014-docs/html/ug/en/source/assertion_pragmas.html#loop-invariants),
+[RM 5.5.3](https://docs.adacore.com/spark2014-docs/html/lrm/statements.html#loop-invariants-variants-and-entry-values)):
 
 ```text
 SMT Solver View of an Arbitrary Iteration k:
@@ -505,13 +509,13 @@ guaranteed termination, preventing infinite loops that starve hardware watchdogs
 - **`while` Loops**: Must carry `pragma Loop_Variant (Increases => Cursor);` or
   `pragma Loop_Variant (Decreases => Remaining_Bytes);` proving a bounded scalar quantity strictly progresses toward an
   endpoint on every iteration
-  ([SPARK UG 5.6.4](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/assertion_pragmas.html#loop-variants)).
+  ([SPARK UG 5.6.4](https://docs.adacore.com/spark2014-docs/html/ug/en/source/assertion_pragmas.html#loop-variants)).
 - **Subprogram Termination**: Annotate every safety procedure with `Always_Terminates`
-  ([SPARK UG 5.2.10](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/subprogram_contracts.html#contracts-for-termination),
-  [RM 6.1.12](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/subprograms.html#always-terminates-aspects)).
-  (While `aegis-spark` forbids recursion on real-time paths via `pragma Restrictions (No_Recursion);`, SPARK also
-  supports `Subprogram_Variant => (Decreases => Depth)` for terminating recursive specification functions;
-  [SPARK UG 5.2.11](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/subprogram_contracts.html#subprogram-variant)).
+  ([SPARK UG 5.2.10](https://docs.adacore.com/spark2014-docs/html/ug/en/source/subprogram_contracts.html#contracts-for-termination),
+  [RM 6.1.12](https://docs.adacore.com/spark2014-docs/html/lrm/subprograms.html#always-terminates-aspects)). (While
+  `aegis-spark` forbids recursion on real-time paths via `pragma Restrictions (No_Recursion);`, SPARK also supports
+  `Subprogram_Variant => (Decreases => Depth)` for terminating recursive specification functions;
+  [SPARK UG 5.2.11](https://docs.adacore.com/spark2014-docs/html/ug/en/source/subprogram_contracts.html#subprogram-variant)).
 
 ---
 
@@ -519,45 +523,46 @@ guaranteed termination, preventing infinite loops that starve hardware watchdogs
 
 ### 9.1 Zero-Overhead `Ghost` Specifications & Proof Instrumentation
 
-Entities marked `with Ghost` (types, variables, expression functions, and lemma procedures) exist exclusively for formal
-specification and deductive guidance
-([SPARK UG 5.5.15](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#ghost-code),
-[RM 6.9](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/subprograms.html#ghost-entities)):
+Entities marked `with Ghost => Static` (types, variables, expression functions, and lemma procedures) exist exclusively
+for formal specification and deductive guidance
+([SPARK UG 5.5.15](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#ghost-code),
+[RM 6.9](https://docs.adacore.com/spark2014-docs/html/lrm/subprograms.html#ghost-entities)):
 
 - **Non-Interference Proof**: `gnatprove` statically enforces that `Ghost` state can **never** influence non-ghost
   program variables or control flow.
-- **Zero Production Footprint**: When compiled with
-  `pragma Assertion_Policy (Ghost => Ignore, Pre => Ignore, Post => Ignore);` in release builds, the GNAT frontend
-  strips all Ghost declarations, Ghost assignments, and lemma calls completely— emitting
-  **zero machine instructions and zero bytes of RAM**
-  ([SPARK UG 5.5.15.10](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#removal-of-ghost-code)).
+- **Zero Production & Validation Footprint (`Ghost => Static`)**: Declaring pure deductive specification predicates
+  `with Ghost => Static` (`SPARK 26` multi-level `Assertion_Level`) instructs the GNAT frontend to erase all static
+  Ghost declarations, assignments, and lemma calls before code generation in **both** `-gnata` validation and release
+  builds—emitting **zero machine instructions, zero bytes of RAM, and zero `_*___ghost_*` symbols** in `.o`/`.a`
+  archives
+  ([SPARK UG 5.5.15.10](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#removal-of-ghost-code)).
 
 ### 9.2 `Type_Invariant` & `SPARKlib` Arithmetic Lemmas
 
 - **`Type_Invariant`**: Attached to a `private` type declaration in a package spec (e.g., asserting a ring buffer's
   `Count <= Capacity` and `(Head + Modular_Idx (Count)) = Tail`), verified at package boundary exit points while
   temporarily relaxable inside private package helper routines
-  ([SPARK UG 5.4.4](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/type_contracts.html#type-invariants),
-  [RM 7.3.2](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/packages.html#type-invariants)).
+  ([SPARK UG 5.4.4](https://docs.adacore.com/spark2014-docs/html/ug/en/source/type_contracts.html#type-invariants),
+  [RM 7.3.2](https://docs.adacore.com/spark2014-docs/html/lrm/packages.html#type-invariants)).
 - **`SPARK.Lemmas` (`sparklib`)**: SMT solvers are fast on linear arithmetic but can time out on non-linear
   floating-point monotonicity (`A <= B and C >= 0.0 ==> A * C <= B * C`) or modular division/multiplication properties.
   Instead of silencing checks, call pre-proved `Ghost` lemma procedures from `SPARK.Lemmas.Float_Arithmetic`,
   `SPARK.Lemmas.Integer_Arithmetic`, or `SPARK.Lemmas.Mod_Arithmetic`
-  ([SPARK UG 5.11.7](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/spark_libraries.html#spark-lemma-library)),
+  ([SPARK UG 5.11.7](https://docs.adacore.com/spark2014-docs/html/ug/en/source/spark_libraries.html#spark-lemma-library)),
   injecting the exact algebraic theorem into the Why3 proof context at zero runtime cost.
 
 ---
 
-## 10. `Jorvik` Protected Objects & 4-Aspect Volatile MMIO
+## 10. `Jorvik` Protected Objects, `Full_Access_Only` & 5-Property Volatile MMIO
 
 ### 10.1 Deterministic Real-Time Concurrency (`pragma Profile (Jorvik)`)
 
 In C23/C++23 real-time robotics (`std::mutex` or `pthread_mutex_t`), lock-ordering deadlocks, forgotten locks, and
 unbounded priority inversion must be policed via discipline, Clang Thread-Safety annotations, and runtime TSan runs.
 Under Ada 2022's **`Jorvik`** profile
-([SPARK UG 5.10](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/concurrency.html),
-[RM 9](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/tasks-and-synchronization.html),
-[RM 14.22 Annex D](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/the-standard-library.html#real-time-systems-annex-d)):
+([SPARK UG 5.10](https://docs.adacore.com/spark2014-docs/html/ug/en/source/concurrency.html),
+[RM 9](https://docs.adacore.com/spark2014-docs/html/lrm/tasks-and-synchronization.html),
+[RM 14.22 Annex D](https://docs.adacore.com/spark2014-docs/html/lrm/the-standard-library.html#real-time-systems-annex-d)):
 
 ```ada
 pragma Ada_2022;
@@ -573,26 +578,31 @@ All inter-task shared data resides inside ceiling-priority **`protected`** objec
 3. **Bounded Priority Inversion**: No task with active priority exceeding a `protected` object's static `Priority`
    ceiling may invoke it.
 
-### 10.2 Bit-Exact Record Layout & 4-Aspect Volatile MMIO Modeling
+### 10.2 Bit-Exact Record Layout, `Full_Access_Only` & 5-Property Volatile MMIO Modeling
 
 C's `volatile uint32_t*` treats every volatile access identically, unable to distinguish a read-only status register
 from a FIFO pop register whose read has destructive hardware side effects. SPARK separates physical bit layout
-([SPARK RM 13.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/representation-issues.html#record-layout))
-from external hardware causality using **four orthogonal volatile properties**
-([SPARK UG 5.3.4](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/package_contracts.html#interfaces-to-the-physical-world),
-[RM 7.1.2–7.1.3](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/packages.html#external-state)):
+([SPARK RM 13.5](https://docs.adacore.com/spark2014-docs/html/lrm/representation-issues.html#record-layout),
+[ACAA LRM C.6](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-C-6.html)) from external hardware causality using
+**five Boolean volatile properties** with **exactly nine legal combinations**
+([SPARK UG 5.3.4](https://docs.adacore.com/spark2014-docs/html/ug/en/source/package_contracts.html#interfaces-to-the-physical-world),
+[RM 7.1.2–7.1.3](https://docs.adacore.com/spark2014-docs/html/lrm/packages.html#external-state-variables-and-types)):
 
-| SPARK Volatile Aspect | Hardware Register Semantics | `gnatprove` Flow & Proof Consequence |
+| SPARK Volatile Property | Hardware / Security Register Semantics | `gnatprove` Flow & Proof Consequence |
 | :--- | :--- | :--- |
 | `Async_Writers => True` | Hardware/DMA updates bits asynchronously between CPU reads (e.g., fault/status register). | Two consecutive reads may yield different values; cannot assume `Reg = Reg` across reads! |
 | `Async_Readers => True` | Hardware/DMA observes values written by CPU asynchronously (e.g., actuator enable/TX reg). | Writes are externally observable outputs; never flagged as unused variables at exit. |
-| `Effective_Reads => True` | Reading mutates hardware state (e.g., RX FIFO pop or clear-on-read interrupt latch). | Must be read into a local variable via a statement; forbidden inside pure expressions/functions; modeled as `In_Out` state! |
-| `Effective_Writes => True` | Every write triggers a distinct hardware action (e.g., watchdog pet strobe `16#5AFE_F00D#`). | Two consecutive writes (`Reg := A; Reg := B;`) are both preserved and never flagged as a dead store! |
+| `Effective_Reads => True` | Reading mutates hardware state (e.g., RX FIFO pop or clear-on-read interrupt latch; requires `Async_Writers => True`). | Must be read into a local variable via a statement; forbidden inside pure expressions/functions; modeled as `In_Out` state! |
+| `Effective_Writes => True` | Every write triggers a distinct hardware action (e.g., watchdog pet strobe `16#5AFE_F00D#`; requires `Async_Readers => True`). | Two consecutive writes (`Reg := A; Reg := B;`) are both preserved and never flagged as a dead store! |
+| `No_Caching => True` | Glitch / fault-injection hardening (`Async_* => False`, `Effective_* => False` — the 9th legal combination). | Treated as a normal non-volatile variable in SPARK contracts/proofs while forcing GNAT not to cache values in CPU registers across double-check reads! |
 
 > [!WARNING]
-> Writing bare `with Volatile;` without specifying any of the four properties defaults **all four** (`Async_Readers`,
-> `Async_Writers`, `Effective_Reads`, `Effective_Writes`) to `True`! Always declare the exact subset matching your
-> peripheral datasheet (omitted properties default to `False` once at least one is explicitly specified).
+> Writing bare `with Volatile;` without specifying any of the five properties defaults the four external I/O properties
+> (`Async_Readers`, `Async_Writers`, `Effective_Reads`, `Effective_Writes`) to `True` (`No_Caching => False`)! Always
+> declare one of the **9 legal combinations** matching your peripheral datasheet (8 external I/O combinations over
+> `Async_*`/`Effective_*` with `No_Caching => False`, plus the 9th combination `No_Caching => True` with the other four
+> `False`; omitted properties default to `False` once at least one is explicitly named) and pair MMIO objects with Ada
+> 2022 **`Full_Access_Only`** (`LRM C.6(6.5/5)`).
 
 ```ada
    type UInt29 is mod 2**29 with Size => 29;
@@ -605,6 +615,7 @@ from external hardware causality using **four orthogonal volatile properties**
    end record
       with Size        => 32,
            Object_Size => 32,
+           Alignment   => 4,
            Bit_Order   => System.Low_Order_First;
 
    for Brake_Hw_Status_Reg use record
@@ -613,35 +624,54 @@ from external hardware causality using **four orthogonal volatile properties**
       Watchdog_Trip at 0 range 2 .. 2;
       Reserved      at 0 range 3 .. 31;
    end record;
+
+   Hw_Brake_Status : Brake_Hw_Status_Reg
+      with Volatile,
+           Full_Access_Only,
+           Async_Writers    => True,
+           Async_Readers    => False,
+           Effective_Reads  => False,
+           Effective_Writes => False;
 ```
 
 ---
 
-## 11. Live AdaCore Wave Documentation Reference Index
+## 11. Canonical AdaCore SPARK & Port-80 ACAA Ada 2022 Reference Index
 
-Use these verified live documentation anchors when investigating `gnatprove` counterexamples or language legality rules:
+Use these canonical anchors when investigating `gnatprove` counterexamples or language legality rules under the
+**GNAT FSF 16 (`SPARK 25 + SPARK 26`)** language cutoff (post-FSF-16 `SPARK 27 / 28.0w` features are unsupported):
 
-- **SPARK User's Guide (`spark2014_ug` — Wave `28.0w`)**:
-  - [Root Index (`SPARK User's Guide 28.0w`)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/index.html)
-  - [4.1. Mixing SPARK Code and Ada Code (`SPARK_Mode`)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/spark_mode.html#mixing-spark-code-and-ada-code)
-  - [5.1.3. Data Validity (`'Valid`, `'Valid_Scalars`) & 5.1.6. Absence of Interferences](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/language_restrictions.html#data-validity)
-  - [5.2. Subprogram Contracts (`Pre`, `Post`, `Contract_Cases`, `Global`, `Depends`, `Always_Terminates`, `Subprogram_Variant`)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/subprogram_contracts.html)
-  - [5.3.4. Interfaces to the Physical World (Volatile MMIO)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/package_contracts.html#interfaces-to-the-physical-world)
-  - [5.4. Type Contracts (Scalar Ranges, Predicates, `Type_Invariant`)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/type_contracts.html)
-  - [5.5. Specification Features (`Potentially_Invalid`, `'Loop_Entry`, `'Old`, `'Result`, Delta Aggregates, `declare`, Expression Functions, `Ghost`)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html)
-  - [5.6.3. Loop Invariants & 5.6.4. Loop Variants](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/assertion_pragmas.html#loop-invariants)
-  - [5.10. Concurrency (`Ravenscar` & Ada 2022 `Jorvik` Profile)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/concurrency.html)
-  - [5.11.7. SPARK Lemma Library (`SPARKlib`) & 5.11.12. C Strings Interface](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/spark_libraries.html#spark-lemma-library)
-  - [7.4.7. Writing Contracts on Imported Subprograms](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/how_to_write_subprogram_contracts.html#writing-contracts-on-imported-subprograms)
-  - [7.7. How to Write Loop Invariants (The Four Properties)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/how_to_write_loop_invariants.html)
-  - [8.1. Software Assurance Levels (Stone `8.1.2`, Bronze `8.1.3`, Silver `8.1.4`, Gold `8.1.5`, Platinum `8.1.6`)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/usage_scenarios.html#software-assurance-with-spark)
-  - [Appendix A. Command Line Invocation & Appendix I. Semantics of Floating Point Operations](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/appendix/command_line_invocation.html)
-- **SPARK Reference Manual (`spark2014_rm` — Wave `28.0w`)**:
-  - [Root Index (`SPARK Reference Manual 28.0w`)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/index.html)
-  - [4.3.3–4.3.5. Array, Delta, and Container Aggregates & 4.4. `declare` Expressions](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/names-and-expressions.html#delta-aggregates)
-  - [5.2. Assignment Statements (Target Name `@`) & 5.5.3. Loop Invariants, Variants and Entry Values](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/statements.html#assignment-statements)
-  - [6.1. Subprogram Contracts, 6.4.2. Anti-Aliasing, 6.9. Ghost Entities & 6.10. Relaxed Initialization](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/subprograms.html)
-  - [7.1.2–7.1.3. External State (`Async_Readers`, `Async_Writers`, `Effective_Reads`, `Effective_Writes`)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/packages.html#external-state)
-  - [9. Tasks and Synchronization](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/tasks-and-synchronization.html)
-  - [13.5. Record Layout, 13.9.1. Data Validity (`Potentially_Invalid`) & 13.12. Pragma Restrictions/Profile](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/representation-issues.html#data-validity)
-  - [14.20. Annex B (`Convention => C`), 14.21.2. Annex C.6 (Shared Variable Control) & 14.22. Annex D (`Jorvik`)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/the-standard-library.html#interface-to-other-languages-annex-b)
+- **ACAA ISO/IEC 8652:2023 Ada 2022 + 2025 Amd. 1 (`http://` Port 80 Only)**:
+  - [Ada 2022 + 2025 Amendment 1 Hub](http://www.ada-auth.org/standards/ada22_w_amd1.html) &
+    [Consolidated LRM TOC](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-TOC.html) (`RM-<clause>.html`)
+  - [Consolidated AARM TOC](http://www.ada-auth.org/standards/22aarm_w_amd1/html/AA-TOC.html),
+    [Aspects (`RM-K-1`)](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-K-1.html),
+    [Attributes (`RM-K-2`)](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-K-2.html),
+    [Pragmas (`RM-L`)](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-L.html)
+  - **Port-80 & Anti-Crawler Guardrail**: `www.ada-auth.org` serves plain HTTP on port `80` only (port `443` times out;
+    **never** upgrade ACAA URLs to `https://`). Skip ~900 KB `RM-0-4.html` / `AA-0-4.html` master indexes and never
+    follow hidden `class="Honey"` anti-crawler links.
+- **SPARK 2014 User's Guide (`spark2014-docs/html/ug`)**:
+  - [Root Index (`SPARK 2014 User's Guide`)](https://docs.adacore.com/spark2014-docs/html/ug/index.html)
+  - [4.1. Mixing SPARK Code and Ada Code (`SPARK_Mode`)](https://docs.adacore.com/spark2014-docs/html/ug/en/spark_mode.html#mixing-spark-code-and-ada-code)
+  - [5.1.3. Data Validity (`'Valid`, `'Valid_Scalars`) & 5.1.6. Absence of Interferences](https://docs.adacore.com/spark2014-docs/html/ug/en/source/language_restrictions.html#data-validity)
+  - [5.2. Subprogram Contracts (`Pre`, `Post`, `Contract_Cases`, `Global`, `Depends`, `Always_Terminates`, `Subprogram_Variant`)](https://docs.adacore.com/spark2014-docs/html/ug/en/source/subprogram_contracts.html)
+  - [5.3.4. Interfaces to the Physical World (Volatile MMIO)](https://docs.adacore.com/spark2014-docs/html/ug/en/source/package_contracts.html#interfaces-to-the-physical-world)
+  - [5.4. Type Contracts (Scalar Ranges, Predicates, `Type_Invariant`)](https://docs.adacore.com/spark2014-docs/html/ug/en/source/type_contracts.html)
+  - [5.5. Specification Features (`Potentially_Invalid`, `'Loop_Entry`, `'Old`, `'Result`, Delta Aggregates, `declare`, Expression Functions, `Ghost`)](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html)
+  - [5.6.3. Loop Invariants & 5.6.4. Loop Variants](https://docs.adacore.com/spark2014-docs/html/ug/en/source/assertion_pragmas.html#loop-invariants)
+  - [5.10. Concurrency (`Ravenscar` & Ada 2022 `Jorvik` Profile)](https://docs.adacore.com/spark2014-docs/html/ug/en/source/concurrency.html)
+  - [5.11.7. SPARK Lemma Library (`SPARKlib`) & 5.11.12. C Strings Interface](https://docs.adacore.com/spark2014-docs/html/ug/en/source/spark_libraries.html#spark-lemma-library)
+  - [7.4.7. Writing Contracts on Imported Subprograms](https://docs.adacore.com/spark2014-docs/html/ug/en/source/how_to_write_subprogram_contracts.html#writing-contracts-on-imported-subprograms)
+  - [7.7. How to Write Loop Invariants (The Four Properties)](https://docs.adacore.com/spark2014-docs/html/ug/en/source/how_to_write_loop_invariants.html)
+  - [8.1. Software Assurance Levels (Stone `8.1.2`, Bronze `8.1.3`, Silver `8.1.4`, Gold `8.1.5`, Platinum `8.1.6`)](https://docs.adacore.com/spark2014-docs/html/ug/en/usage_scenarios.html#software-assurance-with-spark)
+  - [Appendix A. Command Line Invocation & Appendix I. Semantics of Floating Point Operations](https://docs.adacore.com/spark2014-docs/html/ug/en/appendix/command_line_invocation.html)
+- **SPARK 2014 Reference Manual (`spark2014-docs/html/lrm`)**:
+  - [Root Index (`SPARK 2014 Reference Manual`)](https://docs.adacore.com/spark2014-docs/html/lrm/index.html)
+  - [4.3.3–4.3.5. Array, Delta, and Container Aggregates & 4.4. `declare` Expressions](https://docs.adacore.com/spark2014-docs/html/lrm/names-and-expressions.html#delta-aggregates)
+  - [5.2. Assignment Statements (Target Name `@`) & 5.5.3. Loop Invariants, Variants and Entry Values](https://docs.adacore.com/spark2014-docs/html/lrm/statements.html#assignment-statements)
+  - [6.1. Subprogram Contracts, 6.4.2. Anti-Aliasing, 6.9. Ghost Entities & 6.10. Relaxed Initialization](https://docs.adacore.com/spark2014-docs/html/lrm/subprograms.html)
+  - [7.1.2–7.1.3. External State (`Async_Readers`, `Async_Writers`, `Effective_Reads`, `Effective_Writes`, `No_Caching`)](https://docs.adacore.com/spark2014-docs/html/lrm/packages.html#external-state-variables-and-types)
+  - [9. Tasks and Synchronization](https://docs.adacore.com/spark2014-docs/html/lrm/tasks-and-synchronization.html)
+  - [13.5. Record Layout, 13.9.1. Data Validity (`Potentially_Invalid`) & 13.12. Pragma Restrictions/Profile](https://docs.adacore.com/spark2014-docs/html/lrm/representation-issues.html#data-validity)
+  - [14.20. Annex B (`Convention => C`), 14.21.2. Annex C.6 (Shared Variable Control) & 14.22. Annex D (`Jorvik`)](https://docs.adacore.com/spark2014-docs/html/lrm/the-standard-library.html#interface-to-other-languages-annex-b)

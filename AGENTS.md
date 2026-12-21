@@ -39,26 +39,38 @@ Detailed per-domain rules live in flat `.agents/rules/*.md` files (progressive d
 
 | Rule file | Trigger | Scope |
 | :--- | :--- | :--- |
-| `.agents/rules/spark-safety.md` | `glob` | SPARK Ada 2022 (`/ada-spark-pro`), Jorvik, Gold VCs, `Potentially_Invalid` FFI, `qnx_aarch64` HAL |
+| `.agents/rules/spark-safety.md` | `glob` | Mode-gated SPARK (`/ada-spark-pro`) & Ada 2022 shells/AUnit (`/ada-pro`), Jorvik, Gold VCs, Zero-Trust FFI, `qnx_aarch64` HAL |
 | `.agents/rules/c23-abi.md` | `glob` | ISO C23 (`/c-pro`), `include/aegis_spark/*.h`, `alignas(128)` SPSC atomics, SPARK ABI parity |
 | `.agents/rules/cpp23.md` | `glob` | ISO C++23 (`/cpp-pro`), `aegis_spark.hpp` `std::expected` RAII facade, GoogleTest, Google Benchmark |
 | `.agents/rules/cmake.md` | `glob` | Modern CMake 4.5+ (`/cmake-pro`), Schema v11 4-platform presets, pure-Ada GPR, CPS/SPDX 3.0.1 SBOM |
 | `.agents/rules/python.md` | `glob` | Python 3.15 (`/python-pro`), `python/src/aegis_spark/`, 23-family Ruff, `basedpyright` + `ty` |
 
-### 2.1 SPARK Ada 2022 (`/ada-spark-pro`)
+### 2.1 SPARK Ada 2022 Kernel & Ada 2022 Outer Shells (`/ada-spark-pro`, `/ada-pro`)
 
-- **Ada Standard**: Explicit `pragma Ada_2022;` on all Ada units (`src/`, `target/`, `tests/aunit/`), formatted via
-  `gnatformat` (`pixi run ada-format-check`).
-- **Assurance Tiers (`gnatprove ^16.2.0`)**:
-  - **Silver Baseline**: 100% Absence of Run-Time Errors (AoRTE) proved across all HAL overlays.
+- **Ada Standard & OS-Split GNAT FSF 16**: Explicit `pragma Ada_2022;` (`-gnat2022`, never `-gnatI` or `-gnatX*`,
+  `Compiler'Local_Configuration_Pragmas`, `-fstack-usage`, `-gnatR2jms`) on all Ada units (`src/`, `target/`,
+  `tests/aunit/`), formatted via `gnatformat --no-subprojects --check` (`pixi run ada-format-check`). Linux
+  (`x86_64`/`aarch64`) selects `gnat_native=16.1.0 gprbuild=26.0.1` (`gnat-16.1.0-1+`); macOS `27.0+` `aarch64` requires
+  `gnat_native=16.2.0-pre0 gprbuild=26.0.1` (`gnat-16.2.0-pre0+`), paired with `gnatprove >= 16.2.0` and
+  `gnat_aarch64_elf >= 16.1.0` (`SPARK 25 + 26` cutoff; port-80 `http://www.ada-auth.org/...` LRM + canonical
+  `https://docs.adacore.com/spark2014-docs/html/{lrm,ug}/index.html`).
+- **Assurance Tiers (`gnatprove >= 16.2.0` + `spark-proof-verifier`)**:
+  - **Silver Baseline**: 100% Absence of Run-Time Errors (AoRTE) proved across all 4 HAL overlays.
   - **Gold Safety Gates**: 100% Functional contracts (`Pre`, `Post`, `Contract_Cases`, `Always_Terminates`) proved under
     `--mode=all --level=4 --prover=cvc5,z3,altergo --checks-as-errors=on --proof-warnings=on --warnings=error` and
-    audited via multi-level `gnatprove.out` + SARIF v2.1.0 (`verify_spark_contracts.py`).
-- **FFI Ingress & Ghost Stripping**: Exported C entrypoints take raw `Interfaces.C.C_float` arrays with
-  `Potentially_Invalid`, checking `'Valid` (`NaN`/`Inf`) before finite domain bounds. All proof functions use
-  `with Ghost => Static` (zero `____ghost_*` symbols in `libaegis_spark.a`).
-- **Memory & Concurrency**: `pragma Profile (Jorvik)`, `Overflow_Mode (General => Strict, Assertions => Minimized)`
-  (`-gnato11`), `Full_Access_Only` MMIO registers, and zero dynamic heap/secondary stack (`gnat.adc`).
+    audited via multi-level `gnatprove.out` + SARIF v2.1.0 (`verify_spark_contracts.py` / `audit_spark_proofs.py`).
+- **Zero-Trust FFI Ingress, `--  SAFETY:` & 3-Underscore Ghost Stripping**: Exported `Convention => C` entrypoints use
+  `Interfaces.C.C_bool`, explicit-width C enums, and raw `Interfaces.C.C_float` arrays with `Potentially_Invalid`
+  (including untrusted `in out` state structs where host callers hold memory), checking `'Valid` / `'Valid_Scalars`
+  before finite domain bounds, with `--  SAFETY:` within 3 lines above every escape hatch. All proof functions use
+  `with Ghost => Static` (zero `_*___ghost_*` / `___ghost_` symbols across ELF and Mach-O archives).
+- **Memory, 5-Property MMIO & Outer AUnit Sanitizers (`ada-idiom-verifier`)**: Kernel enforces
+  `pragma Profile (Jorvik)`, `Overflow_Mode (General => Strict, Assertions => Minimized)` (`-gnato11`),
+  `No_Finalization` + zero dynamic heap/secondary stack (`gnat.adc`), and `Full_Access_Only` MMIO registers using
+  SPARK's 5 volatile properties (`Async_Readers`, `Async_Writers`, `Effective_Reads`, `Effective_Writes`, `No_Caching`).
+  Outer `SPARK_Mode => Off` shells & `tests/aunit/` run under `/ada-pro` (`-gnata -gnateE -gnato13 -gnatVa`,
+  `Initialize_Scalars` + `-Sin`, `GNAT.Debug_Pools`, and standalone GCC `pixi run test-aunit-asan` with OS-aware
+  `detect_leaks=0` on macOS vs `1` on Linux).
 
 ### 2.2 ISO C23 Leaf, Public Headers & C++23 `std::expected` Facade (`/c-pro`, `/cpp-pro`)
 

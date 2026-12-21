@@ -3,7 +3,9 @@
 An intensive, OS-agnostic 12-module progression designed for experienced C23, C++23, and Python 3.15 robotics and
 autonomous vehicle (AV) systems engineers mastering Ada 2022 and formal deductive verification (`gnatprove` across
 Stone, Bronze, Silver, and Gold assurance tiers;
-[SPARK UG 8.1 `28.0w`](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/usage_scenarios.html#software-assurance-with-spark)).
+[SPARK UG 8.1](https://docs.adacore.com/spark2014-docs/html/ug/en/usage_scenarios.html#software-assurance-with-spark),
+[ACAA Ada 2022 + 2025 Amd. 1 LRM](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-TOC.html) — plain `http://` port
+80 only, never `https://`).
 
 Every module models a deterministic **Functional Safety Island (FSI) supervisor** component (inspired by the NVIDIA
 Halos / IGX Thor safety-split architecture) without any OS-specific system calls (`shm_open`, `epoll`, `kqueue`, or
@@ -22,7 +24,7 @@ Halos / IGX Thor safety-split architecture) without any OS-specific system calls
   [04: Contract_Cases Watchdog/TTC] -> [05: Ring Buffer & Ghost] -> [06: TMR Voter & SPARKlib]
                  |                                                              |
                  v                                                              v
-  [07: 4-Aspect Volatile MMIO HAL] ------------------------------> [08: Jorvik Protected Bus]
+  [07: 5-Property Volatile MMIO HAL] -----------------------------> [08: Jorvik Protected Bus]
                                                                                 |
                        ZERO-COPY POLYGLOT FFI TRACKS (`spark-c23` / `spark-cpp23`)
                                                                                 v
@@ -38,9 +40,9 @@ Halos / IGX Thor safety-split architecture) without any OS-specific system calls
 | **02** | `02_flow_contracts_state_latch` | `spark` | Bronze + Gold | Monotonic E-Stop fault latch with `Global`, `Depends`, `@`, and `with delta` |
 | **03** | `03_bounded_arrays_loop_invariants` | `spark` | Silver + Gold | 6-DOF manipulator joint torque clamping & total power-budget limiter |
 | **04** | `04_contract_cases_watchdog_ttc` | `spark` | Gold | Windowed 64-bit heartbeat watchdog & Time-To-Collision (TTC) brake gate |
-| **05** | `05_ring_buffer_modular_ghost` | `spark` | Gold | Fixed-capacity LiDAR/IMU telemetry ring buffer with `mod 2**N` & `Ghost` model |
+| **05** | `05_ring_buffer_modular_ghost` | `spark` | Gold | Fixed-capacity LiDAR/IMU telemetry ring buffer with `mod 2**N` & `Ghost => Static` model |
 | **06** | `06_redundant_sensor_voter_sparklib` | `spark` | Gold | Triple-Modular Redundancy (TMR) odometry voter using `SPARK.Lemmas` |
-| **07** | `07_mmio_volatile_register_hal` | `spark` | Bronze + Silver | Bit-exact 32-bit FSI brake actuator MMIO HAL with 4-aspect SPARK volatility |
+| **07** | `07_mmio_volatile_register_hal` | `spark` | Bronze + Silver | Bit-exact 32-bit FSI brake actuator MMIO HAL with `Full_Access_Only` & 5 SPARK volatile properties |
 | **08** | `08_jorvik_protected_command_bus` | `spark` | Bronze + Silver | Ceiling-priority `Jorvik` `protected` actuator mailbox proving zero data races |
 | **09** | `09_c23_to_spark_abi_gate` | `spark-c23` | Gold + C23 ABI | ISO C23 planner calling exported SPARK actuation interceptor with `'Valid` guard |
 | **10** | `10_spark_calling_c23_crc_driver` | `spark-c23` | Gold + C23 Leaf | Contract-checked `SPARK_Mode => On` spec wrapping an ISO C23 CRC-32C leaf body |
@@ -85,11 +87,12 @@ pixi run spark-practice status
   - `.ads` vs. `.adb` separation, `pragma Ada_2022;`, `with SPARK_Mode => On`, `:=` vs. `=`, `/=`, `and then` /
     `or else`.
   - Nominal `range`, `mod 2**32`, binary fixed-point (`delta ... range ...`), and constrained `Float range` types
-    ([SPARK UG 5.4.1](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/type_contracts.html#scalar-ranges),
-    [UG Appendix I](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/appendix/semantics_of_floating_point_operations.html)).
+    ([SPARK UG 5.4.1](https://docs.adacore.com/spark2014-docs/html/ug/en/source/type_contracts.html#scalar-ranges),
+    [UG Appendix I](https://docs.adacore.com/spark2014-docs/html/ug/en/appendix/semantics_of_floating_point_operations.html)).
   - Explicit type conversions and `Potentially_Invalid` + `'Valid` ingress sanitization
-    ([SPARK UG 5.5.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#aspect-potentially-invalid),
-    [RM 13.9.1](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/representation-issues.html#data-validity)).
+    ([SPARK UG 5.5.5](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#aspect-potentially-invalid),
+    [RM 13.9.1](https://docs.adacore.com/spark2014-docs/html/lrm/representation-issues.html#data-validity),
+    [ACAA LRM 13.9.2](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-13-9-2.html)).
 
 - **Required Assurance Tier**: **Silver** (100% AoRTE: zero `float_overflow_check`, `division_check`, or `range_check`
   failures) + **Gold** (`Post` proving invalid inputs zero all outputs and flag a sensor fault).
@@ -97,18 +100,24 @@ pixi run spark-practice status
 - **Signature Anchor**:
 
   ```ada
-  type Wheel_Speed_Mps is new Float range -15.0 .. 75.0;
-  type Steer_Fixed_Rad is delta 2.0**(-12) range -0.75 .. 0.75;
+  subtype Wheel_Speed_Mps is Float range -15.0 .. 75.0;
+  type Brake_Pressure_Bar is delta 0.01 range 0.0 .. 250.0 with Small => 0.01;
+  type Raw_Sensor_Packet is record
+     Raw_Speed_Mps  : Float := 0.0;
+     Raw_Steer_Rad  : Float := 0.0;
+     Raw_Brake_Cbar : Integer := 0;
+  end record;
 
-  procedure Sanitize_Drive_Ingress
-    (Raw_Speed_Mps :     Float;
-     Raw_Steer_Rad :     Float;
-     Safe_Speed    : out Wheel_Speed_Mps;
-     Safe_Steer    : out Steer_Fixed_Rad;
-     Is_Valid      : out Boolean)
-     with Potentially_Invalid => (Raw_Speed_Mps, Raw_Steer_Rad),
-          Global              => null,
-          Always_Terminates;
+  procedure Sanitize_Packet
+    (Pkt        : Raw_Sensor_Packet;
+     Safe_Speed : out Wheel_Speed_Mps;
+     Safe_Brake : out Brake_Pressure_Bar;
+     Is_Valid   : out Boolean)
+  with
+    --  SAFETY: Untrusted composite telemetry packet checked with 'Valid_Scalars before conversion.
+    Potentially_Invalid => Pkt,
+    Global              => null,
+    Always_Terminates;
   ```
 
 - **Key Invariants to Prove**:
@@ -131,13 +140,14 @@ pixi run spark-practice status
   unless an operator supplies an exact 32-bit hardware reset token while zero-velocity conditions hold.
 - **Ada/SPARK Syntax & Proof Focus**:
   - Parameter modes (`in`, `out`, `in out`), SPARK anti-aliasing
-    ([RM 6.4.2](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/subprograms.html#anti-aliasing)), and
-    Bronze information-flow contracts (`Global`, `Depends`;
-    [SPARK UG 5.2.4–5.2.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/subprogram_contracts.html#data-dependencies)).
+    ([RM 6.4.2](https://docs.adacore.com/spark2014-docs/html/lrm/subprograms.html#anti-aliasing)), and Bronze
+    information-flow contracts (`Global`, `Depends`;
+    [SPARK UG 5.2.4–5.2.5](https://docs.adacore.com/spark2014-docs/html/ug/en/source/subprogram_contracts.html#data-dependencies)).
   - Ada 2022 target-name `@`
-    ([RM 5.2](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/statements.html#assignment-statements)) and
-    record delta aggregates `(Ctx'Old with delta ...)`
-    ([RM 4.3.4](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/names-and-expressions.html#delta-aggregates)).
+    ([RM 5.2](https://docs.adacore.com/spark2014-docs/html/lrm/statements.html#assignment-statements),
+    [ACAA LRM 5.2.1](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-5-2-1.html)) and record delta aggregates
+    `(Ctx'Old with delta ...)`
+    ([RM 4.3.4](https://docs.adacore.com/spark2014-docs/html/lrm/names-and-expressions.html#delta-aggregates)).
 - **Required Assurance Tier**: **Bronze** (100% accurate `Global` and `Depends` flow matrices, zero uninitialized `out`
   paths) + **Gold** (monotonic fault-latching postconditions and frame preservation).
 - **Key Invariants to Prove**:
@@ -162,9 +172,9 @@ pixi run spark-practice status
 - **Ada/SPARK Syntax & Proof Focus**:
   - Constrained array types (`array (Dof_Index) of Torque_Nm`), square-bracket aggregates `[others => 0.0]`, and
     quantified expressions (`for all J in Dof_Index => ...`;
-    [SPARK UG 5.5.16](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#quantified-expressions)).
+    [SPARK UG 5.5.16](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#quantified-expressions)).
   - Inductive `pragma Loop_Invariant`, `'Loop_Entry`, `pragma Loop_Variant`, and `Always_Terminates`
-    ([SPARK UG 7.7](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/how_to_write_loop_invariants.html)).
+    ([SPARK UG 7.7](https://docs.adacore.com/spark2014-docs/html/ug/en/source/how_to_write_loop_invariants.html)).
 - **Required Assurance Tier**: **Silver** (zero float accumulator overflow across 6 iterations) + **Gold** (full array
   postconditions relating every output element `Safe_Out (J)` to `Desired (J)` and `Limits (J)`).
 - **Key Invariants to Prove**:
@@ -187,11 +197,11 @@ pixi run spark-practice status
   forward radar/LiDAR Time-To-Collision (TTC) emergency braking override.
 - **Ada/SPARK Syntax & Proof Focus**:
   - Partitioned, mutually exclusive `Contract_Cases`
-    ([SPARK UG 5.2.3](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/subprogram_contracts.html#contract-cases)),
+    ([SPARK UG 5.2.3](https://docs.adacore.com/spark2014-docs/html/ug/en/source/subprogram_contracts.html#contract-cases)),
     expression functions
-    ([UG 5.5.14](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#expression-functions)),
+    ([UG 5.5.14](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#expression-functions)),
     and `declare` expressions inside contracts
-    ([UG 5.5.13](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#declare-expressions)).
+    ([UG 5.5.13](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#declare-expressions)).
   - Multiplication-form TTC inequality (`Distance_M <= Closing_Speed_Mps * Min_Ttc_Sec`) avoiding divide-by-zero when
     `Closing_Speed_Mps = 0.0`.
 - **Required Assurance Tier**: **Gold** (100% proved `disjoint contract cases`, `complete contract cases`, and case
@@ -208,18 +218,18 @@ pixi run spark-practice status
 
 ---
 
-### Module 05: Modular Ring Buffer, `Type_Invariant` & `Ghost` Model (`05_ring_buffer_modular_ghost`)
+### Module 05: Modular Ring Buffer, `Type_Invariant` & `Ghost => Static` Model (`05_ring_buffer_modular_ghost`)
 
 - **Track**: `spark`
 - **Robotics / AV Safety Scenario**: A zero-allocation fixed-capacity (`Capacity = 16`) IMU inertial packet FIFO buffers
   high-rate gyroscope/accelerometer samples on the FSI without heap pointers, dynamic allocation, or modulo division.
 - **Ada/SPARK Syntax & Proof Focus**:
   - `private` record types encapsulated behind `Type_Invariant`
-    ([SPARK UG 5.4.4](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/type_contracts.html#type-invariants),
-    [RM 7.3.2](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/packages.html#type-invariants)).
-  - Power-of-two `type Slot_Index is mod 16;` wrap-around arithmetic paired with a `Ghost` logical sequence/length
-    abstraction
-    ([SPARK UG 5.5.15.7](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#ghost-models)).
+    ([SPARK UG 5.4.4](https://docs.adacore.com/spark2014-docs/html/ug/en/source/type_contracts.html#type-invariants),
+    [RM 7.3.2](https://docs.adacore.com/spark2014-docs/html/lrm/packages.html#type-invariants)).
+  - Power-of-two `type Slot_Index is mod 16;` wrap-around arithmetic paired with a `Ghost => Static` logical
+    sequence/length abstraction (`0` residual `_*___ghost_*` symbols in `.o`/`.a`)
+    ([SPARK UG 5.5.15.7](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#ghost-models)).
 - **Required Assurance Tier**: **Gold** (`Push`, `Pop`, `Peek_Oldest`, and `Clear` proved against abstract FIFO queue
   contracts + `Type_Invariant` preservation across all public operations).
 - **Key Invariants to Prove**:
@@ -244,7 +254,7 @@ pixi run spark-practice status
 - **Ada/SPARK Syntax & Proof Focus**:
   - Overflow-free midpoint computation (`A + (B - A) / 2` or 64-bit widened intermediate arithmetic) and monotonic
     scaling proofs assisted by **`SPARK.Lemmas`** (`SPARK.Lemmas.Integer_Arithmetic` / `SPARK.Lemmas.Float_Arithmetic`;
-    [SPARK UG 5.11.7](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/spark_libraries.html#spark-lemma-library)).
+    [SPARK UG 5.11.7](https://docs.adacore.com/spark2014-docs/html/ug/en/source/spark_libraries.html#spark-lemma-library)).
 - **Required Assurance Tier**: **Gold** (consensus bounds `Min (Ch_A, Ch_B) <= Consensus <= Max (Ch_A, Ch_B)` and
   fault-channel identification proved with zero unproved VCs and zero `pragma Assume`).
 - **Key Invariants to Prove**:
@@ -257,20 +267,23 @@ pixi run spark-practice status
 
 ---
 
-### Module 07: Bit-Exact Record Layout & 4-Aspect Volatile MMIO HAL (`07_mmio_volatile_register_hal`)
+### Module 07: Bit-Exact Record Layout, `Full_Access_Only` & 5-Property Volatile MMIO HAL (`07_mmio_volatile_register_hal`)
 
 - **Track**: `spark`
 - **Robotics / AV Safety Scenario**: A hardware abstraction layer (HAL) drives a 32-bit memory-mapped electro-hydraulic
   brake controller peripheral (`CTRL`, `STATUS`, `PRESSURE_CMD`, and clear-on-read `FAULT_FIFO` registers). To stay 100%
   OS-agnostic across macOS and Linux, the peripheral register bank is backed by an aligned in-RAM mock register block
-  exposing identical bit representation and SPARK volatile semantics to bare-metal ARM64/RISC-V MMIO.
+  exposing identical bit representation, `Full_Access_Only` bus semantics, and SPARK volatile properties to bare-metal
+  ARM64/RISC-V MMIO.
 - **Ada/SPARK Syntax & Proof Focus**:
   - Bit-exact record representation clauses (`Size => 32`, `Object_Size => 32`, `Bit_Order => System.Low_Order_First`,
-    `at 0 range ...`;
-    [SPARK RM 13.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/representation-issues.html#record-layout)).
-  - Fine-grained volatile external state (`Async_Writers`, `Async_Readers`, `Effective_Reads`, `Effective_Writes`;
-    [SPARK UG 5.3.4](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/package_contracts.html#interfaces-to-the-physical-world),
-    [RM 7.1.2–7.1.3](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/packages.html#external-state)).
+    `at 0 range ...`, and Ada 2022 `Volatile, Full_Access_Only`;
+    [SPARK RM 13.5](https://docs.adacore.com/spark2014-docs/html/lrm/representation-issues.html#record-layout),
+    [ACAA LRM C.6](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-C-6.html)).
+  - Fine-grained volatile external state across SPARK's **5 volatile properties** (`Async_Writers`, `Async_Readers`,
+    `Effective_Reads`, `Effective_Writes`, `No_Caching` — 9 legal combinations;
+    [SPARK UG 5.3.4](https://docs.adacore.com/spark2014-docs/html/ug/en/source/package_contracts.html#interfaces-to-the-physical-world),
+    [RM 7.1.2–7.1.3](https://docs.adacore.com/spark2014-docs/html/lrm/packages.html#external-state-variables-and-types)).
 - **Required Assurance Tier**: **Bronze** (accurate volatile `Global` / `Depends` flow contracts; zero volatile
   expression side-effect violations) + **Silver** (bounded polling loop with `Loop_Variant` timeout and AoRTE).
 - **Key Invariants to Prove**:
@@ -293,8 +306,9 @@ pixi run spark-practice status
   command mailbox without locks that can deadlock or suffer unbounded priority inversion.
 - **Ada/SPARK Syntax & Proof Focus**:
   - `pragma Profile (Jorvik);` and `pragma Partition_Elaboration_Policy (Sequential);`
-    ([SPARK UG 5.10](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/concurrency.html),
-    [RM 14.22 Annex D](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/the-standard-library.html#real-time-systems-annex-d)).
+    ([SPARK UG 5.10](https://docs.adacore.com/spark2014-docs/html/ug/en/source/concurrency.html),
+    [RM 14.22 Annex D](https://docs.adacore.com/spark2014-docs/html/lrm/the-standard-library.html#real-time-systems-annex-d),
+    [ACAA LRM D.13](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-D-13.html)).
   - Ceiling-priority `protected type` (`with Priority => Ceiling`), protected `procedure` / `function` / `entry` barrier
     rules, and monotonically sticky E-Stop override inside protected private state.
 - **Required Assurance Tier**: **Bronze + Silver** (project-wide tasking race/deadlock/ceiling-priority proof) +
@@ -346,8 +360,9 @@ pixi run spark-practice status
 - **Ada/SPARK & C23 Syntax & Proof Focus**:
   - Architectural FFI isolation: keeping `telemetry_crc.ads` in **`SPARK_Mode => On`** with explicit `Global => null`
     and `Always_Terminates` contracts
-    ([SPARK UG 7.4.7](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/how_to_write_subprogram_contracts.html#writing-contracts-on-imported-subprograms)),
-    while isolating `Import => True, Convention => C` inside a thin **`SPARK_Mode => Off`** `telemetry_crc.adb` body!
+    ([SPARK UG 7.4.7](https://docs.adacore.com/spark2014-docs/html/ug/en/source/how_to_write_subprogram_contracts.html#writing-contracts-on-imported-subprograms)),
+    while isolating `Import => True, Convention => C` inside a thin **`SPARK_Mode => Off`** `telemetry_crc.adb` body
+    (with `--  SAFETY:` comments within 3 lines above both `SPARK_Mode => Off` and `Import => True`)!
   - Passing fixed-size `Convention => C` byte arrays (`array (0 .. 63) of Interfaces.Unsigned_8`) zero-copy to a C23
     `const uint8_t buf[restrict static 64]` parameter.
 - **Required Assurance Tier**: **Gold** (SPARK packet verifier proves corrupt-CRC rejection and sequence monotonicity at

@@ -20,6 +20,8 @@ from scripts.tools.spark_practice_catalog import (
     select_next_module,
 )
 from scripts.tools.spark_practice_models import (
+    ACAA_ADA22_AMD1_URL,
+    ACAA_ADA22_LRM_TOC_URL,
     ADACORE_SPARK_RM_URL,
     ADACORE_SPARK_UG_URL,
     TRACKS,
@@ -31,8 +33,10 @@ from scripts.tools.spark_practice_templates import (
 )
 from scripts.tools.spark_practice_verify import (
     check_exercise_hygiene,
+    check_ghost_stripping,
     detect_exercise_track,
     evaluate_test_run,
+    parse_sarif_unproved_vcs,
     parse_unproved_vcs,
     resolve_exercise_dir,
 )
@@ -61,19 +65,17 @@ MOD01_GREEN_SOLUTION_ADB = """\
 pragma Ada_2022;
 
 package body Av_Telemetry_Shield
-   with SPARK_Mode => On
+  with SPARK_Mode => On
 is
 
    procedure Sanitize_Packet
-     (Pkt      :     Raw_Sensor_Packet;
-      Safe_Out : out Safe_Chassis_State;
-      Status   : out Sanitize_Status)
+     (Pkt : Raw_Sensor_Packet; Safe_Out : out Safe_Chassis_State; Status : out Sanitize_Status)
    is
       Centibar_Quantum : constant Brake_Pressure_Bar := 0.01;
    begin
       if not Pkt'Valid_Scalars then
          Safe_Out := Zero_Safe_State;
-         Status   := Telemetry_Err_Invalid_Float;
+         Status := Telemetry_Err_Invalid_Float;
          return;
       end if;
 
@@ -82,7 +84,7 @@ is
         or else Pkt.Raw_Brake_Cbar not in 0 .. 25_000
       then
          Safe_Out := Zero_Safe_State;
-         Status   := Telemetry_Err_Out_Of_Range;
+         Status := Telemetry_Err_Out_Of_Range;
          return;
       end if;
 
@@ -101,63 +103,69 @@ MOD11_GREEN_SPARK_ADB = """\
 pragma Ada_2022;
 
 package body Trajectory_Gate
-   with SPARK_Mode => On
+  with SPARK_Mode => On
 is
 
    procedure Validate_Waypoint_Core
      (Ctx        : in out Controller_Context;
-      Speed      :        Speed_Scalar;
-      Curvature  :        Curvature_Scalar;
-      Safe_Speed :    out Speed_Scalar;
-      Status     :    out int)
+      Speed      : Speed_Scalar;
+      Curvature  : Curvature_Scalar;
+      Safe_Speed : out Speed_Scalar;
+      Status     : out int)
    is
       Lat_Accel : C_float;
    begin
       if Ctx.Latched /= 0 then
          Safe_Speed := 0.0;
-         Status     := Traj_Err_Latched;
+         Status := Traj_Err_Latched;
          return;
       end if;
 
       Lat_Accel := Speed * Speed * abs (Curvature);
       if Lat_Accel > Ctx.Max_Lat_Accel then
          Ctx.Latched := 1;
-         Safe_Speed  := 0.0;
-         Status      := Traj_Err_Lateral_Accel;
+         Safe_Speed := 0.0;
+         Status := Traj_Err_Lateral_Accel;
          return;
       end if;
 
       Safe_Speed := Speed;
-      Status     := Traj_Ok;
+      Status := Traj_Ok;
    end Validate_Waypoint_Core;
 
    procedure Spark_Eval_Waypoint
      (Ctx        : in out Controller_Context;
-      Wp         :        Raw_Waypoint;
-      Safe_Speed :    out C_float;
-      Status     :    out int)
+      Wp         : Raw_Waypoint;
+      Safe_Speed : out C_float;
+      Status     : out int)
    is
       Verified_Speed : Speed_Scalar;
    begin
+      if not Ctx'Valid_Scalars then
+         Ctx := (Max_Lat_Accel => 6.0, Latched => 1);
+         Safe_Speed := 0.0;
+         Status := Traj_Err_Non_Finite;
+         return;
+      end if;
+
       if Ctx.Latched /= 0 then
          Safe_Speed := 0.0;
-         Status     := Traj_Err_Latched;
+         Status := Traj_Err_Latched;
          return;
       end if;
 
       if not Wp'Valid_Scalars then
          Ctx.Latched := 1;
-         Safe_Speed  := 0.0;
-         Status      := Traj_Err_Non_Finite;
+         Safe_Speed := 0.0;
+         Status := Traj_Err_Non_Finite;
          return;
       end if;
 
-      if Wp.Target_Speed_Mps not in Speed_Scalar
-        or else Wp.Curvature_Inv_M not in Curvature_Scalar
+      if Wp.Target_Speed_Mps not in Speed_Scalar or else Wp.Curvature_Inv_M not in Curvature_Scalar
       then
          Ctx.Latched := 1;
-         Safe_Speed  := 0.0;
-         Status      := Traj_Err_Speed_Bounds;
+         Safe_Speed := 0.0;
+         Status := Traj_Err_Speed_Bounds;
          return;
       end if;
 
@@ -237,8 +245,15 @@ def test_curriculum_catalog_contract_invariants() -> None:
         )
         assert mod.ug_citations
         assert mod.rm_citations
-        assert ADACORE_SPARK_UG_URL.startswith("https://docs.adacore.com/live/wave/")
-        assert ADACORE_SPARK_RM_URL.startswith("https://docs.adacore.com/live/wave/")
+        assert all("live/wave" not in c for c in (*mod.ug_citations, *mod.rm_citations))
+        assert ADACORE_SPARK_UG_URL.startswith(
+            "https://docs.adacore.com/spark2014-docs/html/ug/"
+        )
+        assert ADACORE_SPARK_RM_URL.startswith(
+            "https://docs.adacore.com/spark2014-docs/html/lrm/"
+        )
+        assert ACAA_ADA22_AMD1_URL.startswith("http://www.ada-auth.org/")
+        assert ACAA_ADA22_LRM_TOC_URL.startswith("http://www.ada-auth.org/")
 
 
 @pytest.mark.unit
@@ -289,6 +304,7 @@ def test_cli_list_next_scaffold_and_status_lifecycle(
     scaf_out = cast("dict[str, object]", json.loads(capsys.readouterr().out))
     ex_dir = tmp_path / "01_strong_types_nan_shield"
     assert scaf_out["exercise_dir"] == str(ex_dir)
+    assert (ex_dir / "alire.toml").is_file()
     assert (ex_dir / "SPEC.md").is_file()
     assert (ex_dir / "SYNTAX_PRIMER.md").is_file()
     assert (ex_dir / "practice.gpr").is_file()
@@ -345,6 +361,61 @@ def test_cli_list_next_scaffold_and_status_lifecycle(
     assert main(["status", "--output-dir", str(tmp_path), "--json"]) == 0
     stat_json = cast("dict[str, object]", json.loads(capsys.readouterr().out))
     assert stat_json["count"] == 13
+
+
+@pytest.mark.unit
+def test_scaffolded_gpr_adc_and_alire_invariants(tmp_path: Path) -> None:
+    """Verify upgraded GPR, ADC, Alire, CMake, and Zero-Trust FFI kata templates."""
+    ex_dir = scaffold_module(resolve_curriculum_module("05"), output_dir=tmp_path)
+    alire_toml_text = (ex_dir / "alire.toml").read_text(encoding="utf-8")
+    assert 'gnat = ">=16.1"' in alire_toml_text
+    assert 'gnatprove = ">=16.2.0"' in alire_toml_text
+
+    practice_gpr_text = (ex_dir / "practice.gpr").read_text(encoding="utf-8")
+    assert (
+        'for Local_Configuration_Pragmas use "gnat_practice.adc";' in practice_gpr_text
+    )
+    assert '"-gnato11"' in practice_gpr_text
+    assert '"-gnato13"' not in practice_gpr_text
+    assert '"-gnaty-d"' not in practice_gpr_text
+    assert '"-fstack-usage"' in practice_gpr_text
+    assert '"-Wstack-usage=4096"' in practice_gpr_text
+    assert '"-gnatR2jms"' in practice_gpr_text
+    assert '"--checks-as-errors=on"' in practice_gpr_text
+    assert '"--proof-warnings=on"' in practice_gpr_text
+
+    adc_text = (ex_dir / "gnat_practice.adc").read_text(encoding="utf-8")
+    assert "Assertions => Minimized" in adc_text
+    assert "No_Finalization" in adc_text
+    assert "No_Controlled_Parts" not in adc_text
+    assert "No_Local_Allocators" in adc_text
+    assert "No_Anonymous_Allocators" in adc_text
+
+    tests_gpr_text = (ex_dir / "practice_tests.gpr").read_text(encoding="utf-8")
+    assert 'for Local_Configuration_Pragmas use "gnat_test.adc";' in tests_gpr_text
+    assert "package Format is" in tests_gpr_text
+    assert '"-gnato13"' in tests_gpr_text
+    assert '"-Sin"' in tests_gpr_text
+    assert "Initialize_Scalars" in (ex_dir / "gnat_test.adc").read_text(
+        encoding="utf-8"
+    )
+    assert "Ghost => Static" in (ex_dir / "src" / "sensor_ring_buffer.ads").read_text(
+        encoding="utf-8"
+    )
+
+    _, ffi_dir = scaffold_custom_exercise(
+        slug="custom_zero_trust_gate",
+        track="spark-c23",
+        output_dir=tmp_path,
+    )
+    cmake_text = (ffi_dir / "CMakeLists.txt").read_text(encoding="utf-8")
+    assert "CONFIGURE_DEPENDS" in cmake_text
+    assert "${CMAKE_CURRENT_SOURCE_DIR}/gnat_practice.adc" in cmake_text
+    ffi_ads = (ffi_dir / "src" / "custom_zero_trust_gate.ads").read_text(
+        encoding="utf-8"
+    )
+    assert "Potentially_Invalid => (Ctx, Pkt)" in ffi_ads
+    assert "--  SAFETY:" in ffi_ads
 
 
 @pytest.mark.unit
@@ -413,12 +484,22 @@ def test_hygiene_and_oracle_edge_cases(tmp_path: Path) -> None:
     )
     assert crash_step.passed is False
 
-    # Test gnatprove.out parser for 0 vs non-zero unproved VCs.
+    # Test gnatprove.out and gnatprove.sarif parsers plus empty ghost-stripping check.
     gp_out = tmp_path / "gnatprove.out"
     gp_out.write_text("Total  12  12 (100%)  .  .\n", encoding="utf-8")
     assert parse_unproved_vcs(gp_out) == (True, 0)
     gp_out.write_text("Total  12  10 (83%)   .  2\n", encoding="utf-8")
     assert parse_unproved_vcs(gp_out) == (True, 2)
+
+    gp_sarif = tmp_path / "gnatprove.sarif"
+    gp_sarif.write_text('{"version":"2.1.0","runs":[{"results":[]}]}', encoding="utf-8")
+    assert parse_sarif_unproved_vcs(gp_sarif) == (True, 0, 0)
+    gp_sarif.write_text(
+        '{"version":"2.1.0","runs":[{"results":[{"level":"error","message":{"text":"postcondition might fail"}}]}]}',
+        encoding="utf-8",
+    )
+    assert parse_sarif_unproved_vcs(gp_sarif) == (True, 1, 0)
+    assert check_ghost_stripping(ex_dir).passed is True
 
 
 @pytest.mark.unit

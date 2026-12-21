@@ -23,8 +23,13 @@ anti-solution-leakage red-phase stubs inside gitignored `.agents/scratch/spark_p
 
 ## Related Skills
 
-- **`/ada-spark-pro`**: Production SPARK Ada 2022 (`GNAT 16+`, `gnatprove 16+`, `alr 2.1+`), Gold functional proofs,
-  `Jorvik` concurrency, `Full_Access_Only` 4-aspect volatile MMIO, `Ghost => Static`, and `Potentially_Invalid` FFI.
+- **`/ada-spark-pro`**: Production SPARK 2014 & Ada 2022 (`gnat >= 16.1`: `gnat_native=16.1.0+` Linux /
+  `gnat_native=16.2.0-pre0+` macOS `27.0+`; `gnatprove >= 16.2.0`; `alr 2.1.1+`; `spark-proof-verifier`), Gold proofs,
+  `Jorvik`, `Full_Access_Only` 5-property volatile MMIO, `Ghost => Static` (`0` `___ghost_` symbols), and Zero-Trust
+  `Potentially_Invalid` FFI.
+- **`/ada-pro`**: Idiomatic ISO Ada 2022 + 2025 Amd. 1 (`-gnat2022 -gnata -gnateE -gnato13 -gnatVa`,
+  `Initialize_Scalars` + `-Sin`, `--  SAFETY:` rationales, `AUnit`, `GNAT.Debug_Pools`, OS-aware GCC ASan/UBSan,
+  `ada-idiom-verifier`) for `SPARK_Mode => Off` shells and test harnesses.
 - **`/c-pro`**: Deterministic ISO C23 (`-std=c23`, `nullptr`, `static constexpr`, native `static_assert`,
   `<stdckdint.h>`, `[[nodiscard]]`, zero-heap real-time loops).
 - **`/cpp-pro`**: Modern ISO C++23 (`-std=c++23 -fno-exceptions -fno-rtti`, Google C++ Style, `std::expected`,
@@ -51,7 +56,8 @@ anti-solution-leakage red-phase stubs inside gitignored `.agents/scratch/spark_p
 ## Do not use this skill when
 
 - The request involves **Apache Spark / PySpark** distributed data processing.
-- Modifying production `aegis-spark` kernel units under `src/` directly (use `/ada-spark-pro`, `/c-pro`, or `/cpp-pro`).
+- Modifying production `aegis-spark` kernel or outer-shell units under `src/` or `tests/aunit/` directly (use
+  `/ada-spark-pro`, `/ada-pro`, `/c-pro`, or `/cpp-pro`).
 - Writing the solution implementation during exercise scaffolding. **Scaffolding strictly produces complete `.ads`
   contracts, anti-spoiler `.adb`/C/C++ red-phase stubs, and failing 4-tier tests; the learner writes the solution.**
 
@@ -78,7 +84,8 @@ anti-solution-leakage red-phase stubs inside gitignored `.agents/scratch/spark_p
 ## Quick CLI Reference & Scratch Isolation (`pixi run spark-practice`)
 
 All practice exercises live inside gitignored `.agents/scratch/spark_practice/<slug>/` by default and reuse the
-workspace's Alire GNAT 16 / `gnatprove` 16 and Pixi LLVM Clang 23 / CMake 4.5+ toolchains without touching `src/`:
+workspace's Alire GNAT FSF 16 (`gnat_native=16.1.0+` on Linux; `gnat_native=16.2.0-pre0+` on macOS `27.0+`),
+`gnatprove >= 16.2.0`, `gnatformat 26.0+`, and Pixi LLVM Clang 23 / CMake 4.5+ toolchains without touching `src/`:
 
 ```bash
 pixi run spark-practice list [--track spark|spark-c23|spark-cpp23|spark-c23-cpp23] [--json]
@@ -97,8 +104,8 @@ pixi run spark-practice status [--output-dir <dir>] [--json]
 
 Guides the engineer from Ada 2022 scalar/type safety (`01_strong_types_nan_shield`, `02_flow_contracts_state_latch`)
 through bounded-loop invariants, disjoint `Contract_Cases`, modular ring buffers with `Ghost => Static` models,
-`SPARKlib` TMR voting, 4-aspect volatile MMIO, and `Jorvik` protected objects (`03`..`08`, track `spark`), culminating
-in bidirectional ISO C23 / C++23 `std::expected` FFI safety pipelines
+`SPARKlib` TMR voting, `Full_Access_Only` 5-property volatile MMIO, and `Jorvik` protected objects (`03`..`08`, track
+`spark`), culminating in bidirectional ISO C23 / C++23 `std::expected` FFI safety pipelines
 (`09_c23_to_spark_abi_gate`..`12_tri_language_zero_copy_pipeline`). Consult
 [references/curriculum_robotics_av.md](references/curriculum_robotics_av.md) for the complete 12-module table.
 
@@ -146,15 +153,20 @@ Enforces formal verification rigor and anti-spoiler coaching (detailed in
 1. **Red-Phase Anti-Solution-Leakage Gate (`--phase red`)**:
    - Red-phase `.adb` stubs initialize all `out` parameters to deterministic fail-safe sentinels without algorithm
      branches or `Loop_Invariant` clauses, and must pass `pixi run spark-practice verify <slug> --phase red`.
-2. **Socratic Hints Citing Live AdaCore `28.0w` Docs**:
-   - Ask targeted Socratic questions on flow errors or unproved VCs and cite exact sections in the
-     **[SPARK User's Guide (`28.0w`)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/index.html)** and
-     **[SPARK Reference Manual (`28.0w`)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/index.html)**.
+2. **Socratic Hints Citing Canonical AdaCore & Port-80 ACAA Specs (`SPARK 25 + 26` FSF 16 Cutoff)**:
+   - Ask targeted Socratic questions on flow errors or unproved VCs and cite exact sections in the canonical
+     **[SPARK 2014 User's Guide](https://docs.adacore.com/spark2014-docs/html/ug/index.html)**,
+     **[SPARK 2014 Reference Manual](https://docs.adacore.com/spark2014-docs/html/lrm/index.html)** (respecting the GNAT
+     FSF 16 `SPARK 25 + SPARK 26` cutoff; reject `SPARK 27 / 28.0w`-only syntax), and port-80 ACAA
+     **[Ada 2022 + 2025 Amd. 1](http://www.ada-auth.org/standards/ada22_w_amd1.html)** /
+     **[Consolidated LRM TOC](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-TOC.html)** (plain `http://` port 80
+     only — never `https://`, skip `RM-0-4.html`/`AA-0-4.html`, never follow `class="Honey"` links).
    - **Never** dump the working solution unless the user explicitly says: **`"Show me the reference solution"`**.
 3. **Green & Gold Formal Verification (`--phase green --level 4`)**:
-   - Run `pixi run spark-practice verify <slug> --phase green --level 4` to enforce 100% 4-tier test pass PLUS
-     `gnatprove --level=4 --prover=cvc5,z3,altergo --warnings=error` with zero unproved VCs and zero unjustified
-     `pragma Annotate (GNATprove, ...)` suppressions.
+   - Run `pixi run spark-practice verify <slug> --phase green --level 4` to enforce
+     `gnatformat --no-subprojects --check`, zero leaked `_*___ghost_*` symbols, 100% 4-tier test pass, and
+     `gnatprove --level=4 --prover=cvc5,z3,altergo --checks-as-errors=on --proof-warnings=on --warnings=error` with zero
+     unproved VCs (`gnatprove.sarif` + `gnatprove.out`) and zero unjustified `pragma Annotate (GNATprove, ...)` waivers.
 4. **4-Pillar Robotics & AV Safety Critique**:
    - **Pillar 1 — Ada 2022 Type Safety & Expressiveness**: Nominal ranges, `@`, `[]`, `with delta`, `declare`.
    - **Pillar 2 — Silver AoRTE & Gold Functional Completeness**: `Global`/`Depends`, disjoint `Contract_Cases`, frame
@@ -170,14 +182,16 @@ Enforces formal verification rigor and anti-spoiler coaching (detailed in
 
 - **References (`references/`)**:
   - [references/ada2022_spark_syntax_delta.md](references/ada2022_spark_syntax_delta.md): Side-by-side C23/C++23/Python
-    to Ada 2022 & SPARK lowering matrix, 14-mechanic quick lookup, and live `28.0w` UG/RM anchors.
+    to Ada 2022 & SPARK lowering matrix, 14-mechanic quick lookup, ACAA port-80 LRM & canonical SPARK UG/RM anchors.
   - [references/curriculum_robotics_av.md](references/curriculum_robotics_av.md): Complete 12-module OS-agnostic
     robotics and autonomous vehicle syllabus, invariants, and common traps.
   - [references/c23_cpp23_ffi_interop.md](references/c23_cpp23_ffi_interop.md): Zero-copy `Interfaces.C` layout parity,
-    2-layer `Potentially_Invalid` / `'Valid` ingress, `SPARK_Mode => Off` C23 imports, and C++23 `std::expected` RAII.
+    2-layer Zero-Trust `Potentially_Invalid` / `'Valid` ingress, `SPARK_Mode => Off` C23 imports, and C++23
+    `std::expected` RAII.
   - [references/tdd_proof_protocol_and_rubric.md](references/tdd_proof_protocol_and_rubric.md): 4-phase Red-Green-Gold
     verification oracle, `pragma Annotate` audit rules, and 4-pillar safety critique rubric.
-- **Templates (`templates/`)**: [practice.gpr.template](templates/practice.gpr.template),
+- **Templates (`templates/`)**: [alire.toml.template](templates/alire.toml.template),
+  [practice.gpr.template](templates/practice.gpr.template),
   [gnat_practice.adc.template](templates/gnat_practice.adc.template),
   [safety_unit.ads.template](templates/safety_unit.ads.template),
   [safety_unit.adb.template](templates/safety_unit.adb.template),

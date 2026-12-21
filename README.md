@@ -36,13 +36,17 @@ fuzzing package, and out-of-source **CMake 4.5+** orchestration across **Linux `
 
 ### Core Subsystems
 
-- **Gold-Proved SPARK Ada 2022 Safety Kernel (`src/*.ad{s,b}`)**:
-  - Proves **Silver Absence of Run-Time Errors (AoRTE)** and **Gold Functional Contracts** (`gnatprove ^16.2.0` with
-    `cvc5`, `z3`, `altergo`, `--checks-as-errors=on`, SARIF v2.1.0 audit, and `Ghost => Static` zero-symbol stripping).
-  - Decouples raw C23 FFI float ingress (`Potentially_Invalid`) from constrained SPARK subtypes so IEEE-754 `NaN`/`Inf`
-    and finite envelope breaches (`600.0 Nm`) deterministically latch `State_Fault_Estop` with zeroed 6-DOF outputs.
-  - Enforces `pragma Profile (Jorvik)`, `Full_Access_Only` 4-aspect volatile MMIO, zero heap/secondary stack
-    (`gnat.adc`), and bounded `< 4096 B` stack frames (`scripts/ci/verify_static_stack.py`).
+- **Gold-Proved SPARK Ada 2022 Safety Kernel & Ada 2022 Verification Suites (`src/*.ad{s,b}`, `tests/aunit/`)**:
+  - Proves **Silver Absence of Run-Time Errors (AoRTE)** and **Gold Functional Contracts** (`gnatprove >= 16.2.0` with
+    `cvc5`, `z3`, `altergo`, `--checks-as-errors=on --proof-warnings=on`, SARIF v2.1.0 audit, `/ada-spark-pro` +
+    `spark-proof-verifier`, and `Ghost => Static` zero-`___ghost_` symbol stripping across ELF and Mach-O archives).
+  - Enforces Zero-Trust `Potentially_Invalid` C23 FFI ingress over raw `Interfaces.C.C_float` arrays, `C_bool`, and
+    fixed-width C enums so IEEE-754 `NaN`/`Inf`, corrupt enum bits, and finite envelope breaches (`600.0 Nm`)
+    deterministically latch `State_Fault_Estop` with zeroed 6-DOF outputs.
+  - Enforces `pragma Profile (Jorvik)`, `Full_Access_Only` 5-property volatile MMIO (`Async_Readers`, `Async_Writers`,
+    `Effective_Reads`, `Effective_Writes`, `No_Caching`), `No_Finalization` + zero heap/secondary stack (`gnat.adc`),
+    bounded `<= 4096 B` `.su` / callgraph stack frames, and `/ada-pro` + `ada-idiom-verifier` AUnit suites
+    (`GNAT.Debug_Pools` + standalone OS-aware GCC ASan/UBSan `pixi run test-aunit-asan`).
 - **ISO C23 SPSC Transport & C++23 `std::expected` Facade (`include/aegis_spark/`, `src/*.c`)**:
   - Namespaced public headers (`aegis_spark.h`, `halos_mailbox.h`, `halos_c_logger.h`) providing an `alignas(128)`
     lock-free `<stdatomic.h>` SPSC ring mailbox (`sizeof == 2304`), `[[nodiscard]] static inline` `*_checked` C23
@@ -63,18 +67,22 @@ fuzzing package, and out-of-source **CMake 4.5+** orchestration across **Linux `
 
 ```bash
 pixi install --all
+# Linux (x86_64 / aarch64):
 alr toolchain --select gnat_native=16.1.0 gprbuild=26.0.1
-# Optional cross/PIL toolchains: gnat_aarch64_elf=16.1.0 (via Alire), qemu-system-aarch64 (or Docker), QNX SDP 8.0
+# macOS 27.0+ Apple Silicon (aarch64):
+alr toolchain --select gnat_native=16.2.0-pre0 gprbuild=26.0.1
+# Optional cross/PIL toolchains: gnat_aarch64_elf>=16.1.0 (via Alire), qemu-system-aarch64 (or Docker), QNX SDP 8.0
 ```
 
 ### 2. Formal Proofs, 4-Platform Builds & Verification
 
 ```bash
-# 1. Gold SPARK formal proofs, SARIF/Ghost audit, Ada formatting & static stack bounds
+# 1. Gold SPARK formal proofs, SARIF/Ghost audit, Ada formatting, static stack bounds & standalone GCC AUnit ASan/UBSan
 pixi run prove-ci
 pixi run verify-spark
 pixi run verify-stack
 pixi run ada-format-check
+pixi run test-aunit-asan
 
 # 2. CMake 4.5+ Host Workflows (dev-debug, ASan/UBSan ci-debug, TSan ci-tsan, Release CPS + SPDX 3.0.1 SBOM)
 pixi run cmake-workflow
@@ -134,7 +142,7 @@ auto RunCycle(aegis_spark::ComposedSafetyGate& gate, uint64_t now_ns) noexcept {
 aegis-spark/
 ├── pixi.toml                       # Hermetic Pixi workspace, LLVM 23.1+, CMake 4.5+, GBench, Python 3.15 & tasks
 ├── pyproject.toml                  # PEP 621/735 (uv_build -> python/src/aegis_spark), Ruff, basedpyright, ty, pytest
-├── alire.toml                      # Root Alire crate manifest (gnat >=16.1, gnatprove ^16.2.0, gnatformat ^26.0.0)
+├── alire.toml                      # Root Alire crate manifest (gnat >=16.1, gnatprove >=16.2.0, gnatformat ^26.0.0)
 ├── aegis_spark_lib.gpr             # Pure-Ada standalone static library GPRbuild + gnatprove project
 ├── aegis_spark.gpr                 # Standalone host validation executable GPRbuild project
 ├── gnat.adc                        # High-integrity Jorvik, Minimized overflow & zero-heap restriction pragmas
@@ -161,7 +169,7 @@ aegis-spark/
 [scorecard-badge]: https://github.com/jamielapointe/aegis-spark/actions/workflows/scorecard.yml/badge.svg?branch=main
 [license]: LICENSE
 [license-badge]: https://img.shields.io/github/license/jamielapointe/aegis-spark
-[spark]: https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/index.html
+[spark]: https://docs.adacore.com/spark2014-docs/html/ug/index.html
 [spark-badge]: https://img.shields.io/badge/SPARK%20Ada%202022-Gold%20Proof-02569B?logo=ada&logoColor=white
 [c23]: https://en.cppreference.com/w/c/23
 [c23-badge]: https://img.shields.io/badge/C-23-A8B9CC?logo=c&logoColor=white

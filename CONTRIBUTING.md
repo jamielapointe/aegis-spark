@@ -14,12 +14,17 @@ Safety Island (FSI) architecture, every change must satisfy deterministic build,
    pixi install --all
    ```
 
-2. **Alire (`alr 2.1.1+`)**: Provisions `gnat_native=16.1.0`, `gprbuild=26.0.1`, `gnatprove ^16.2.0`, `gnatformat`, and
-   `gnat_aarch64_elf=16.1.0` (for bare-metal `qemu-arm64` PIL and `cross-linux-aarch64` / `qnx-aarch64` ZFP static
-   archives):
+2. **Alire (`alr 2.1.1+`)**: Provisions OS-split GNAT FSF 16 (`gnat_native=16.1.0` / `gnat-16.1.0-1+` on Linux
+   `x86_64`/`aarch64`; `gnat_native=16.2.0-pre0` / `gnat-16.2.0-pre0+` required on macOS `27.0+` `aarch64`),
+   `gprbuild=26.0.1`, `gnatprove >= 16.2.0`, `gnatformat`, and `gnat_aarch64_elf >= 16.1.0` (for bare-metal `qemu-arm64`
+   PIL and `cross-linux-aarch64` / `qnx-aarch64` ZFP static archives):
 
    ```bash
+   # Linux (x86_64 / aarch64):
    alr toolchain --select gnat_native=16.1.0 gprbuild=26.0.1
+
+   # macOS 27.0+ Apple Silicon (aarch64):
+   alr toolchain --select gnat_native=16.2.0-pre0 gprbuild=26.0.1
    ```
 
 3. **Optional Cross & PIL Targets**:
@@ -37,9 +42,14 @@ All changes must follow the repository's GitHub Flow lifecycle (never push direc
 2. **Create an Isolated Branch**: Use `feat/<issue>-<slug>`, `fix/<issue>-<slug>`, or `chore/<issue>-<slug>`.
 
 3. **Follow Scoped Architectural Rules**: Review [AGENTS.md](AGENTS.md) and `.agents/rules/*.md`:
-   - **SPARK Ada 2022** (`.agents/rules/spark-safety.md`): `pragma Ada_2022;`, `SPARK_Mode => On` on all `.ads`,
-     `Potentially_Invalid` C FFI ingress, `Ghost => Static`, `Full_Access_Only` MMIO, `Profile (Jorvik)`, zero heap, and
-     100% proved Silver + Gold VCs (`--level=4 --prover=cvc5,z3,altergo --checks-as-errors=on --warnings=error`).
+   - **SPARK Ada 2022 & Ada 2022 Shells** (`.agents/rules/spark-safety.md`, `/ada-spark-pro` + `spark-proof-verifier`,
+     `/ada-pro` + `ada-idiom-verifier`): `pragma Ada_2022;` (`-gnat2022`, never `-gnatI` or `-gnatX*`), mode-gated
+     `SPARK_Mode => On` kernel specs (`Zero-Trust Potentially_Invalid` C23 FFI ingress, `Ghost => Static`
+     zero-`___ghost_` stripping across ELF/Mach-O, `Full_Access_Only` 5-property volatile MMIO, `Profile (Jorvik)`,
+     `No_Finalization`, zero heap, and 4-overlay
+     `--level=4 --prover=cvc5,z3,altergo --checks-as-errors=on --proof-warnings=on --warnings=error` Gold VCs) paired
+     with `/ada-pro` outer shells & `AUnit` suites (`-gnata -gnateE -gnato13 -gnatVa`, `Initialize_Scalars` + `-Sin`,
+     `--  SAFETY:` comments, `GNAT.Debug_Pools`, and standalone GCC `pixi run test-aunit-asan`).
    - **ISO C23 & C++23** (`.agents/rules/c23-abi.md`, `.agents/rules/cpp23.md`): Namespaced headers under
      `include/aegis_spark/`, `alignas(128)` SPSC mailbox parity, `-fno-exceptions -fno-rtti` `std::expected` RAII
      facade, Google C++ Style (`.clang-format` 80 cols), and zero `clang-tidy` warnings.

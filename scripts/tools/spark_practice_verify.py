@@ -1,12 +1,14 @@
 """Red/Green build, proof (gnatprove), and 4-tier test verifier for spark_practice."""
 
 import datetime
+import json
 import os
 import re
 import shutil
 import subprocess
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 from scripts.tools.spark_practice_catalog import (
     REPO_ROOT,
@@ -33,6 +35,19 @@ _SPARK_OFF_RE = re.compile(
 _ANNOTATE_RE = re.compile(
     r"pragma\s+Annotate\s*\(\s*GNATprove\b(.*?)\)\s*;",
     re.DOTALL,
+)
+_ASSUME_RE = re.compile(
+    r"\bpragma\s+Assume\s*\(",
+    re.IGNORECASE,
+)
+_GHOST_SYMBOL_RE = re.compile(r"_*___ghost_[A-Za-z0-9_]*")
+_SARIF_UNPROVED_TOKENS: tuple[str, ...] = (
+    "might fail",
+    "might not be",
+    "unproved",
+    "not proved",
+    "cannot prove",
+    "check failed",
 )
 
 REQUIRED_EXERCISE_FILES: tuple[str, ...] = (
@@ -219,10 +234,14 @@ def check_exercise_hygiene(exercise_dir: Path) -> StepResult:
             )
         for match in _ANNOTATE_RE.finditer(text):
             body = match.group(1)
-            if "False_Positive" in body or body.count(",") < 3:
+            if "False_Positive" in body or (
+                "Intentional" in body and body.count(",") < 3
+            ):
                 issues.append(
                     f"{rel}: Unjustified 'pragma Annotate (GNATprove, ...)' detected."
                 )
+        if _ASSUME_RE.search(text) is not None:
+            issues.append(f"{rel}: Forbidden unproven 'pragma Assume (...)' detected.")
 
     if issues:
         return StepResult(
@@ -306,6 +325,130 @@ def _combine_output(proc: subprocess.CompletedProcess[str]) -> str:
     return "\n".join(parts)
 
 
+def _run_gnatformat_check(
+    *,
+    alr_bin: str,
+    exercise_dir: Path,
+    repo_root: Path,
+    env: dict[str, str],
+) -> StepResult:
+    """Verify ``gnatformat --no-subprojects --check`` on practice GPR projects.
+
+    Returns:
+        ``StepResult`` describing Ada 2022 formatting compliance.
+    """
+    gpr_targets: list[Path] = [exercise_dir / "practice.gpr"]
+    tests_gpr = exercise_dir / "practice_tests.gpr"
+    if tests_gpr.is_file():
+        gpr_targets.append(tests_gpr)
+
+    last_cmd: tuple[str, ...] = ()
+    for gpr_file in gpr_targets:
+        cmd = [
+            alr_bin,
+            "--non-interactive",
+            "exec",
+            "--",
+            "gnatformat",
+            "-P",
+            str(gpr_file),
+            "--no-subprojects",
+            "--check",
+        ]
+        last_cmd = tuple(cmd)
+        proc = _run_cmd(cmd, cwd=repo_root, env=env)
+        if proc.returncode != 0:
+            return StepResult(
+                name="ada_format",
+                passed=False,
+                returncode=proc.returncode,
+                command=last_cmd,
+                summary=f"gnatformat check failed on {gpr_file.name} (exit {proc.returncode}).",
+                diagnostics=_combine_output(proc),
+            )
+
+    return StepResult(
+        name="ada_format",
+        passed=True,
+        returncode=0,
+        command=last_cmd,
+        summary=(
+            f"gnatformat --no-subprojects --check passed across {len(gpr_targets)} GPR project(s)."
+        ),
+    )
+
+
+def check_ghost_stripping(
+    exercise_dir: Path,
+    *,
+    env: dict[str, str] | None = None,
+) -> StepResult:
+    """Inspect compiled ``.o``/``.a`` artifacts via ``nm`` for leaked ``_*___ghost_*`` symbols.
+
+    Args:
+        exercise_dir: Exercise directory containing ``obj/`` and/or ``lib/`` outputs.
+        env: Optional subprocess environment mapping for locating ``nm``.
+
+    Returns:
+        ``StepResult`` confirming zero residual static ghost symbols in binaries.
+    """
+    search_path = env.get("PATH") if env is not None else None
+    nm_bin = shutil.which("nm", path=search_path) or shutil.which("nm")
+    if nm_bin is None:
+        return StepResult(
+            name="ghost_stripping",
+            passed=False,
+            returncode=1,
+            command=(),
+            summary="Cannot verify ghost stripping: 'nm' executable not found on PATH.",
+        )
+
+    artifacts: list[Path] = []
+    for sub in ("obj", "lib"):
+        root = exercise_dir / sub
+        if root.is_dir():
+            artifacts.extend(
+                sorted(
+                    p
+                    for p in root.rglob("*")
+                    if p.is_file() and p.suffix.lower() in {".o", ".a"}
+                )
+            )
+
+    leaked: set[str] = set()
+    run_env = env if env is not None else dict(os.environ)
+    for art in artifacts:
+        proc = _run_cmd([nm_bin, str(art)], cwd=exercise_dir, env=run_env)
+        if proc.returncode != 0:
+            continue
+        rel = art.relative_to(exercise_dir).as_posix()
+        for raw_line in proc.stdout.splitlines():
+            leaked.update(
+                f"{rel}:{sym_match.group(0)}"
+                for sym_match in _GHOST_SYMBOL_RE.finditer(raw_line)
+            )
+
+    sorted_leaks = sorted(leaked)
+    if sorted_leaks:
+        return StepResult(
+            name="ghost_stripping",
+            passed=False,
+            returncode=1,
+            command=(nm_bin,),
+            summary=f"Detected {len(sorted_leaks)} leaked ghost symbol(s) in compiled artifacts.",
+            diagnostics="\n".join(sorted_leaks),
+        )
+    return StepResult(
+        name="ghost_stripping",
+        passed=True,
+        returncode=0,
+        command=(nm_bin,),
+        summary=(
+            f"Verified 0 leaked _*___ghost_* symbols across {len(artifacts)} compiled artifact(s)."
+        ),
+    )
+
+
 def _compile_spark_lib(
     *,
     alr_bin: str,
@@ -372,6 +515,61 @@ def parse_unproved_vcs(gnatprove_out: Path) -> tuple[bool, int]:
     return False, 0
 
 
+def parse_sarif_unproved_vcs(sarif_path: Path) -> tuple[bool, int, int]:
+    """Parse ``gnatprove.sarif`` (SARIF v2.1.0) for unproved checks and proof warnings.
+
+    Args:
+        sarif_path: Path to ``gnatprove.sarif`` emitted by ``gnatprove >= 16.2.0``.
+
+    Returns:
+        Tuple ``(found_sarif, unproved_vc_count, warning_count)``.
+    """
+    if not sarif_path.is_file():
+        return False, 0, 0
+    try:
+        payload_obj: object = json.loads(sarif_path.read_text(encoding="utf-8"))
+    except OSError, json.JSONDecodeError:
+        return False, 1, 0
+    if not isinstance(payload_obj, dict):
+        return False, 1, 0
+
+    payload = cast("dict[str, object]", payload_obj)
+    runs = payload.get("runs")
+    if not isinstance(runs, list):
+        return False, 1, 0
+
+    unproved = 0
+    warnings = 0
+    for run_entry in cast("list[object]", runs):
+        if not isinstance(run_entry, dict):
+            continue
+        results = cast("dict[str, object]", run_entry).get("results")
+        if not isinstance(results, list):
+            continue
+        for res_entry in cast("list[object]", results):
+            if not isinstance(res_entry, dict):
+                continue
+            res = cast("dict[str, object]", res_entry)
+            suppressions = res.get("suppressions")
+            if isinstance(suppressions, list) and suppressions:
+                continue
+            level = str(res.get("level", "")).strip().lower()
+            msg_obj = res.get("message")
+            msg_text = (
+                str(cast("dict[str, object]", msg_obj).get("text", ""))
+                if isinstance(msg_obj, dict)
+                else str(msg_obj or "")
+            ).lower()
+            if level == "error" or (
+                level == "warning"
+                and any(tok in msg_text for tok in _SARIF_UNPROVED_TOKENS)
+            ):
+                unproved += 1
+            elif level == "warning":
+                warnings += 1
+    return True, unproved, warnings
+
+
 def _run_gnatprove(
     *,
     alr_bin: str,
@@ -380,7 +578,7 @@ def _run_gnatprove(
     repo_root: Path,
     env: dict[str, str],
 ) -> tuple[StepResult, int]:
-    """Execute ``gnatprove`` and confirm zero unproved Silver/Gold VCs.
+    """Execute ``gnatprove`` and confirm zero unproved Silver/Gold VCs via SARIF and out.
 
     Returns:
         Tuple ``(prove_step_result, unproved_vc_count)``.
@@ -397,27 +595,41 @@ def _run_gnatprove(
         "--mode=all",
         f"--level={level}",
         "--prover=cvc5,z3,altergo",
+        "--checks-as-errors=on",
+        "--proof-warnings=on",
         "--warnings=error",
         "--report=all",
         "-j0",
     ]
     proc = _run_cmd(cmd, cwd=repo_root, env=env)
-    report_file = exercise_dir / "obj" / "Check" / "lib" / "gnatprove" / "gnatprove.out"
-    found_summary, unproved = parse_unproved_vcs(report_file)
+    gp_dir = exercise_dir / "obj" / "Check" / "lib" / "gnatprove"
+    report_file = gp_dir / "gnatprove.out"
+    sarif_file = gp_dir / "gnatprove.sarif"
+    found_summary, out_unproved = parse_unproved_vcs(report_file)
+    found_sarif, sarif_unproved, sarif_warnings = parse_sarif_unproved_vcs(sarif_file)
+    unproved = max(out_unproved, sarif_unproved)
     diag = _combine_output(proc)
     has_unproved_msg = "might fail" in diag or "unproved" in diag.lower()
     passed = (
         proc.returncode == 0
-        and found_summary
+        and (found_summary or found_sarif)
         and unproved == 0
+        and sarif_warnings == 0
         and not has_unproved_msg
     )
-    if not passed and unproved == 0 and (proc.returncode != 0 or has_unproved_msg):
+    if (
+        not passed
+        and unproved == 0
+        and (proc.returncode != 0 or sarif_warnings > 0 or has_unproved_msg)
+    ):
         unproved = 1
     summary = (
-        f"gnatprove --level={level} proved 100% of Silver/Gold VCs (0 unproved)."
+        f"gnatprove --level={level} proved 100% of Silver/Gold VCs (0 unproved, SARIF+out verified)."
         if passed
-        else f"gnatprove --level={level} failed ({unproved} unproved VC(s))."
+        else (
+            f"gnatprove --level={level} failed "
+            f"({unproved} unproved VC(s), {sarif_warnings} proof warning(s))."
+        )
     )
     return (
         StepResult(
@@ -711,6 +923,25 @@ def verify_exercise(
             steps=tuple(steps),
         )
 
+    fmt_step = _run_gnatformat_check(
+        alr_bin=alr_bin,
+        exercise_dir=ex_dir,
+        repo_root=repo_root,
+        env=env,
+    )
+    steps.append(fmt_step)
+    if not fmt_step.passed:
+        return VerifyReport(
+            slug=ex_dir.name,
+            exercise_dir=str(ex_dir),
+            track=track,
+            phase=phase,
+            level=level,
+            passed=False,
+            unproved_vcs=0,
+            steps=tuple(steps),
+        )
+
     compile_step = _compile_spark_lib(
         alr_bin=alr_bin,
         exercise_dir=ex_dir,
@@ -720,6 +951,20 @@ def verify_exercise(
     )
     steps.append(compile_step)
     if not compile_step.passed:
+        return VerifyReport(
+            slug=ex_dir.name,
+            exercise_dir=str(ex_dir),
+            track=track,
+            phase=phase,
+            level=level,
+            passed=False,
+            unproved_vcs=0,
+            steps=tuple(steps),
+        )
+
+    ghost_step = check_ghost_stripping(ex_dir, env=env)
+    steps.append(ghost_step)
+    if not ghost_step.passed:
         return VerifyReport(
             slug=ex_dir.name,
             exercise_dir=str(ex_dir),
