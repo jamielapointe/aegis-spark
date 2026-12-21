@@ -211,7 +211,8 @@ jobs:
           WHEEL_SITE="$WHEEL_STAGE/site" pixi run python -c '
           import os, sys
           site_dir = os.environ["WHEEL_SITE"]
-          sys.path = [site_dir, *[p for p in sys.path if "aegis-spark" not in p]]
+          repo_dirs = {os.path.realpath("."), os.path.realpath("python/src")}
+          sys.path = [site_dir, *[p for p in sys.path if os.path.realpath(p or ".") not in repo_dirs]]
           import aegis_spark, aegis_spark.ffi, aegis_spark.planner
           assert os.path.realpath(aegis_spark.__file__).startswith(os.path.realpath(site_dir)), aegis_spark.__file__
           print(f"[OK] Isolated wheel import verified from {aegis_spark.__file__}")
