@@ -228,21 +228,30 @@ if(CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
             PROPERTY SKIP_LINTING ON
         )
 
-        target_link_libraries(
-            aegis_spark_cross_smoke
-            PRIVATE
-                aegis_spark_cpp
-                halos_mailbox
-                halos_c_logger
-                project_options
-                project_warnings
-                project_architecture
-        )
         if(TARGET AegisSpark::aegis_spark)
             target_compile_definitions(aegis_spark_cross_smoke PRIVATE AEGIS_HAS_SPARK_KERNEL=1)
             target_link_libraries(
                 aegis_spark_cross_smoke
-                PRIVATE AegisSpark::aegis_spark ${AEGIS_SPARK_RUNTIME_LIBS}
+                PRIVATE
+                    aegis_spark_cpp
+                    AegisSpark::aegis_spark
+                    halos_mailbox
+                    halos_c_logger
+                    ${AEGIS_SPARK_RUNTIME_LIBS}
+                    project_options
+                    project_warnings
+                    project_architecture
+            )
+        else()
+            target_link_libraries(
+                aegis_spark_cross_smoke
+                PRIVATE
+                    aegis_spark_cpp
+                    halos_mailbox
+                    halos_c_logger
+                    project_options
+                    project_warnings
+                    project_architecture
             )
         endif()
 
