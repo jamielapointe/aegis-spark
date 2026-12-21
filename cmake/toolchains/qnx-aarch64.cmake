@@ -82,7 +82,10 @@ else()
         set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
         set(AEGIS_FREESTANDING_CROSS_CHECK ON)
         include("${CMAKE_CURRENT_LIST_DIR}/../FreestandingSysroot.cmake")
-        string(APPEND _qnx_clang_flags " -isystem \"${AEGIS_FREESTANDING_INCLUDE_DIR}\"")
+        string(
+            APPEND _qnx_clang_flags
+            " -ffreestanding -isystem \"${AEGIS_FREESTANDING_INCLUDE_DIR}\""
+        )
     elseif(_qnx_has_target)
         set(CMAKE_SYSROOT "$ENV{QNX_TARGET}/aarch64le")
         set(CMAKE_FIND_ROOT_PATH "$ENV{QNX_TARGET}/aarch64le" "$ENV{QNX_TARGET}")

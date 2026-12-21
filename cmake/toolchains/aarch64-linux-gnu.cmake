@@ -76,7 +76,10 @@ if(AEGIS_LINUX_AARCH64_FREESTANDING_CHECK)
     set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
     set(AEGIS_FREESTANDING_CROSS_CHECK ON)
     include("${CMAKE_CURRENT_LIST_DIR}/../FreestandingSysroot.cmake")
-    string(APPEND _aegis_cross_common_flags " -isystem \"${AEGIS_FREESTANDING_INCLUDE_DIR}\"")
+    string(
+        APPEND _aegis_cross_common_flags
+        " -ffreestanding -isystem \"${AEGIS_FREESTANDING_INCLUDE_DIR}\""
+    )
 else()
     set(CMAKE_C_LINK_FLAGS "-fuse-ld=lld")
     set(CMAKE_CXX_LINK_FLAGS "-fuse-ld=lld")

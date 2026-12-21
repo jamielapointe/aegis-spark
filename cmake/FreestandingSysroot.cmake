@@ -3,8 +3,16 @@
 # for freestanding cross-compilation CI checks (qnx-aarch64-ci and macOS-hosted
 # cross-linux-aarch64 static archive verification when a target libc sysroot is absent).
 
-set(AEGIS_FREESTANDING_INCLUDE_DIR "${CMAKE_BINARY_DIR}/_freestanding_sysroot/include")
-file(MAKE_DIRECTORY "${AEGIS_FREESTANDING_INCLUDE_DIR}")
+set(AEGIS_FREESTANDING_SYSROOT_DIR "${CMAKE_BINARY_DIR}/_freestanding_sysroot")
+set(AEGIS_FREESTANDING_INCLUDE_DIR "${AEGIS_FREESTANDING_SYSROOT_DIR}/include")
+file(
+    MAKE_DIRECTORY
+        "${AEGIS_FREESTANDING_INCLUDE_DIR}"
+        "${AEGIS_FREESTANDING_SYSROOT_DIR}/usr/include"
+)
+
+set(CMAKE_SYSROOT "${AEGIS_FREESTANDING_SYSROOT_DIR}")
+set(CMAKE_FIND_ROOT_PATH "${AEGIS_FREESTANDING_SYSROOT_DIR}")
 
 file(
     WRITE "${AEGIS_FREESTANDING_INCLUDE_DIR}/stdio.h"
