@@ -67,6 +67,13 @@ is
          HSM      => (State => State_Boot, Last_Fault_Code => Fault_None, Transition_Count => 0));
    end Init;
 
+   procedure Lemma_Cut (Cond : Boolean)
+   with Ghost => Static, Global => null, Pre => Cond, Post => Cond
+   is
+   begin
+      null;
+   end Lemma_Cut;
+
    procedure Intercept_Kinematic_Cmd
      (State           : in out Halos_Kinematic_State;
       Cmd_In          : Halos_Kinematic_Cmd;
@@ -101,15 +108,14 @@ is
 
          pragma
            Loop_Invariant
-             (State'Valid_Scalars
-                and then State = State'Loop_Entry
-                and then Is_Zero_Torque (Safe_Torque_Out)
-                and then Is_Zero_Velocity (Safe_Vel_Out)
+             (State.HSM = State'Loop_Entry.HSM
                 and then (for all K in Dof_Index'First .. I =>
                             Cmd_In.Position_Rad (K)'Valid
                             and then Cmd_In.Velocity_Rad (K)'Valid
                             and then Cmd_In.Torque_Nm (K)'Valid));
       end loop;
+
+      Lemma_Cut (Cmd_In'Valid_Scalars);
 
       --  2. Validate finite physical kinematic bounds (position, velocity, torque, jerk)
       for I in Dof_Index loop
@@ -153,11 +159,8 @@ is
 
          pragma
            Loop_Invariant
-             (State'Valid_Scalars
-                and then State = State'Loop_Entry
+             (State.HSM = State'Loop_Entry.HSM
                 and then Cmd_In'Valid_Scalars
-                and then Is_Zero_Torque (Safe_Torque_Out)
-                and then Is_Zero_Velocity (Safe_Vel_Out)
                 and then (for all K in Dof_Index'First .. I =>
                             Cmd_In.Position_Rad (K) >= -State.Limits.Max_Abs_Position_Rad (K)
                             and then Cmd_In.Position_Rad (K)
@@ -174,23 +177,25 @@ is
                                      <= State.Limits.Max_Delta_Torque_Step (K)));
       end loop;
 
+      Lemma_Cut (Within_Kinematic_Envelope (Cmd_In, State.Last_Cmd, State.Limits));
+
       for I in Dof_Index loop
          Safe_Torque_Out (I) := Torque_Scalar (Cmd_In.Torque_Nm (I));
          Safe_Vel_Out (I) := Velocity_Scalar (Cmd_In.Velocity_Rad (I));
 
          pragma
            Loop_Invariant
-             (State'Valid_Scalars
-                and then State = State'Loop_Entry
-                and then Cmd_In'Valid_Scalars
-                and then Within_Kinematic_Envelope (Cmd_In, State.Last_Cmd, State.Limits)
-                and then (for all K in Dof_Index'First .. I =>
-                            Safe_Torque_Out (K) = Cmd_In.Torque_Nm (K)
-                            and then Safe_Vel_Out (K) = Cmd_In.Velocity_Rad (K)));
+             (for all K in Dof_Index'First .. I =>
+                Safe_Torque_Out (K) = Cmd_In.Torque_Nm (K)
+                and then Safe_Vel_Out (K) = Cmd_In.Velocity_Rad (K));
       end loop;
 
       State.Last_Cmd := Cmd_In;
       Status := HSM_Ok;
+
+      Lemma_Cut (State'Valid_Scalars);
+      Lemma_Cut (Matches_Torque (Safe_Torque_Out, Cmd_In.Torque_Nm));
+      Lemma_Cut (Matches_Velocity (Safe_Vel_Out, Cmd_In.Velocity_Rad));
    end Intercept_Kinematic_Cmd;
 
 end Halos_Kinematics;
