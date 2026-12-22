@@ -11,6 +11,7 @@ a cached local ubuntu:24.04 helper image when Docker is available.
 
 import argparse
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -197,6 +198,7 @@ def build_qemu_command(elf_path: Path) -> list[str] | None:
                 "-kernel",
                 container_elf,
             ]
+        quoted_machine_args = " ".join(shlex.quote(arg) for arg in QEMU_MACHINE_ARGS)
         return [
             docker_bin,
             "run",
@@ -209,7 +211,7 @@ def build_qemu_command(elf_path: Path) -> list[str] | None:
             (
                 "apt-get update -qq && "
                 "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends qemu-system-arm ipxe-qemu >/dev/null && "
-                f"exec qemu-system-aarch64 {' '.join(QEMU_MACHINE_ARGS)} -kernel {container_elf}"
+                f"exec qemu-system-aarch64 {quoted_machine_args} -kernel {shlex.quote(container_elf)}"
             ),
         ]
 
@@ -233,9 +235,17 @@ def ensure_elf_binary(elf_arg: Path | None, root: Path) -> Path:
     if elf_arg and elf_arg.is_file():
         return elf_arg.resolve()
 
+    candidate_elfs = (
+        root / "build" / "qemu-arm64" / "bin" / "aegis_spark_qemu.elf",
+        root / "build" / "qemu-arm64" / "spark" / "bin" / "aegis_spark_qemu.elf",
+        root / "build" / "qemu-arm64" / "aegis_spark_qemu.elf",
+        root / "bin" / "aegis_spark_qemu.elf",
+    )
+    for cand in candidate_elfs:
+        if cand.is_file():
+            return cand.resolve()
+
     default_elf = root / "bin" / "aegis_spark_qemu.elf"
-    if default_elf.is_file():
-        return default_elf
 
     sys.stdout.write(
         "[INFO] ELF image not found. Building bare-metal target via alr...\n"
@@ -329,7 +339,7 @@ def run_qemu_smoke(
         )
         return 1
 
-    sys.stdout.write(f"[INFO] Invoking QEMU: {' '.join(cmd)}\n")
+    sys.stdout.write(f"[INFO] Invoking QEMU: {shlex.join(cmd)}\n")
 
     try:
         proc = subprocess.run(

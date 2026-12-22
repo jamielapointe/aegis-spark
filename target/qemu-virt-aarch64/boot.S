@@ -1,11 +1,11 @@
 /*
  * ARMv8-A Bare-Metal Startup Assembly for QEMU virt
  * Responsibilities:
- *  1. SMP secondary core parking
+ *  1. SMP secondary core parking across all MPIDR_EL1 affinity levels (Aff3:Aff2:Aff1:Aff0)
  *  2. Exception Level (EL2 -> EL1) transition if booted at EL2
  *  3. Enable FP/SIMD coprocessor in CPACR_EL1 (FPEN = 0b11)
- *  4. Stack Pointer initialization
- *  5. .bss segment zeroing
+ *  4. Stack Pointer initialization (16-byte aligned)
+ *  5. 8-byte aligned .bss segment zeroing
  *  6. Jump to Ada runtime main / scenario runner
  *  7. Clean shutdown via semihosting SYS_EXIT
  */
@@ -15,9 +15,10 @@
     .type _start, %function
 
 _start:
-    /* 1. Park secondary cores (Aff0 of MPIDR_EL1 != 0) */
+    /* 1. Park secondary cores (Aff3:Aff2:Aff1:Aff0 of MPIDR_EL1 != 0) */
     mrs     x0, mpidr_el1
-    and     x0, x0, #0xFF
+    ldr     x1, =0x000000FF00FFFFFF
+    and     x0, x0, x1
     cbz     x0, .Lcore0_entry
 
 .Lpark_loop:
@@ -54,13 +55,13 @@ _start:
     ldr     x0, =_stack_top
     mov     sp, x0
 
-    /* 5. Zero out .bss segment */
+    /* 5. Zero out 8-byte aligned .bss segment */
     ldr     x0, =__bss_start
     ldr     x1, =__bss_end
 
 .Lbss_clear:
     cmp     x0, x1
-    b.ge    .Lbss_done
+    b.hs    .Lbss_done
     str     xzr, [x0], #8
     b       .Lbss_clear
 

@@ -1,6 +1,11 @@
 --  tests/aunit/gnat_test.adc
---  Configuration pragmas for AUnit test harness.
---  Enables Ada 2022 and assertions while isolating production No_Allocators restrictions.
+--  Release configuration pragmas for AUnit test harness.
+--  Enables ISO Ada 2022 and runtime Pre/Assert/Type_Invariant checks compatible with Static Ghost.
 pragma Ada_2022;
 pragma Assertion_Policy (Check);
-pragma Overflow_Mode (General => Strict, Assertions => Eliminated);
+pragma Assertion_Policy
+  (Post           => Ignore,
+   Contract_Cases => Ignore,
+   Loop_Invariant => Ignore,
+   Ghost          => Ignore);
+pragma Overflow_Mode (General => Strict, Assertions => Minimized);

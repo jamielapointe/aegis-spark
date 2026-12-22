@@ -1,202 +1,277 @@
+pragma Ada_2022;
 with AUnit.Assertions; use AUnit.Assertions;
 with Halos_Mailbox;    use Halos_Mailbox;
 with Interfaces;       use Interfaces;
-with Interfaces.C;     use Interfaces.C;
+with Test_Float_Helpers;
 
 package body Test_Halos_Mailbox is
 
-   overriding function Name (T : Test_Case) return AUnit.Message_String is
+   overriding
+   function Name (T : Test_Case) return AUnit.Message_String is
       pragma Unreferenced (T);
    begin
       return AUnit.Format ("Halos.Mailbox.SPSC");
    end Name;
 
-   overriding procedure Register_Tests (T : in out Test_Case) is
+   overriding
+   procedure Register_Tests (T : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
-      Register_Routine (T, Test_Empty_Channel_Pop'Access, "Test Empty Channel Pop Handling");
       Register_Routine
-        (T, Test_Corrupt_Magic_Rejection'Access, "Test Corrupt Channel Magic Rejection");
+        (T,
+         Test_Channel_128B_Alignment_And_Size'Access,
+         "Test 128-Byte Cache-Line Channel Alignment and 2304-Byte Size");
+      Register_Routine
+        (T,
+         Test_Corrupt_Magic_And_Version'Access,
+         "Test Corrupt Magic and Version Mismatch Rejection");
       Register_Routine (T, Test_CRC32_Calculation'Access, "Test CRC32 Calculation Determinism");
-      Register_Routine (T, Test_Valid_Push_And_Pop'Access, "Test Message Push and Pop Integrity");
-      Register_Routine (T, Test_Sequence_Gap_Detection'Access, "Test Sequence Gap Detection");
-      Register_Routine (T, Test_Stale_Timestamp_Rejection'Access, "Test Stale Timestamp Rejection");
+      Register_Routine
+        (T,
+         Test_Valid_Message_Acceptance'Access,
+         "Test Stateless Gold-Proved Validate_Message Acceptance");
+      Register_Routine
+        (T,
+         Test_Sequence_Gap_And_Msg_Type'Access,
+         "Test Sequence Gap, Msg_None, Corrupt Enum, Flags, and CRC Mismatch");
+      Register_Routine
+        (T, Test_Stale_Timestamp_Rejection'Access, "Test Stale and Future Timestamp Rejection");
+      Register_Routine
+        (T,
+         Test_Payload_NaN_And_600_Bounds'Access,
+         "Test IEEE-754 NaN and Out-of-Range 600.0 Payload Rejection");
    end Register_Tests;
 
-   procedure Init_Test_Channel (Chan : out Aegis_Mailbox_Channel) is
-   begin
-      Chan :=
-        (Config        =>
-           (Magic      => Mailbox_Magic,
-            Version    => 1,
-            Capacity   => 16,
-            Slot_Size  => 128,
-            Channel_Id => 1,
-            Reserved   => [others => 0]),
-         Producer      =>
-           (Tail        => 0,
-            Cached_Head => 0,
-            Push_Count  => 0,
-            Full_Drops  => 0,
-            Reserved    => [others => 0]),
-         Consumer      =>
-           (Head        => 0,
-            Cached_Tail => 0,
-            Pop_Count   => 0,
-            Crc_Errors  => 0,
-            Seq_Gaps    => 0,
-            Reserved    => [others => 0]),
-         Reserved_Line => [others => 0],
-         Slots         =>
-           [others =>
-              (Header  =>
-                 (Sequence_Id  => 0,
-                  Timestamp_Ns => 0,
-                  Msg_Type     => Msg_None,
-                  Flags        => Mbx_Flag_None,
-                  Crc32        => 0,
-                  Reserved     => 0),
-               Payload =>
-                 (Position_Rad        => [others => 0.0],
-                  Velocity_Rad_S      => [others => 0.0],
-                  Torque_Nm           => [others => 0.0],
-                  Acceleration_Rad_S2 => [others => 0.0]))]);
-   end Init_Test_Channel;
-
-   procedure Test_Empty_Channel_Pop (T : in out AUnit.Test_Cases.Test_Case'Class) is
-      pragma Unreferenced (T);
-      Chan    : Aegis_Mailbox_Channel;
-      Msg_Out : Halos_Mailbox_Msg;
-      Status  : Halos_Mailbox_Status;
-   begin
-      Init_Test_Channel (Chan);
-      Try_Pop (Chan, 1_000_000, Msg_Out, Status);
-      Assert (Status = Mbx_Err_Empty, "Pop on empty channel should return Mbx_Err_Empty");
-      Assert (Chan.Consumer.Pop_Count = 0, "Pop count should be 0");
-   end Test_Empty_Channel_Pop;
-
-   procedure Test_Corrupt_Magic_Rejection (T : in out AUnit.Test_Cases.Test_Case'Class) is
-      pragma Unreferenced (T);
-      Chan    : Aegis_Mailbox_Channel;
-      Msg_Out : Halos_Mailbox_Msg;
-      Status  : Halos_Mailbox_Status;
-   begin
-      Init_Test_Channel (Chan);
-      Chan.Config.Magic := 16#DEAD_BEEF_CAFE_0000#;
-      Try_Pop (Chan, 1_000_000, Msg_Out, Status);
-      Assert (Status = Mbx_Err_Corrupt_Magic, "Corrupt magic should be rejected");
-   end Test_Corrupt_Magic_Rejection;
-
-   procedure Test_CRC32_Calculation (T : in out AUnit.Test_Cases.Test_Case'Class) is
-      pragma Unreferenced (T);
-      Payload : Halos_Trajectory_Payload :=
-        (Position_Rad        => [others => 0.0],
-         Velocity_Rad_S      => [others => 0.0],
-         Torque_Nm           => [others => 0.0],
-         Acceleration_Rad_S2 => [others => 0.0]);
-      Crc1    : Unsigned_32;
-      Crc2    : Unsigned_32;
-   begin
-      Crc1 := Calculate_Crc32 (Payload);
-      Assert (Crc1 /= 0, "CRC32 should be non-zero");
-
-      --  Determinism check
-      Crc2 := Calculate_Crc32 (Payload);
-      Assert (Crc1 = Crc2, "CRC32 calculation must be deterministic");
-
-      --  Modification check
-      Payload.Position_Rad (0) := 1.0;
-      Crc2 := Calculate_Crc32 (Payload);
-      Assert (Crc1 /= Crc2, "Modified payload must produce distinct CRC32");
-   end Test_CRC32_Calculation;
-
-   procedure Test_Valid_Push_And_Pop (T : in out AUnit.Test_Cases.Test_Case'Class) is
-      pragma Unreferenced (T);
-      Chan    : Aegis_Mailbox_Channel;
-      Msg_Out : Halos_Mailbox_Msg;
-      Status  : Halos_Mailbox_Status;
+   function Make_Nominal_Msg
+     (Seq_Id : Unsigned_64 := 0; Ts_Ns : Unsigned_64 := 1_000_000) return Halos_Mailbox_Msg
+   is
       Payload : constant Halos_Trajectory_Payload :=
         (Position_Rad        => [others => 0.5],
          Velocity_Rad_S      => [others => 1.5],
          Torque_Nm           => [others => 12.0],
          Acceleration_Rad_S2 => [others => 0.0]);
    begin
-      Init_Test_Channel (Chan);
+      return
+        (Header  =>
+           (Sequence_Id  => Seq_Id,
+            Timestamp_Ns => Ts_Ns,
+            Msg_Type     => Msg_Kinematic_Cmd,
+            Flags        => Mbx_Flag_Valid,
+            Crc32        => Calculate_Crc32 (Payload),
+            Reserved     => 0),
+         Payload => Payload);
+   end Make_Nominal_Msg;
 
-      --  Simulate producer write
-      Chan.Slots (0).Payload := Payload;
-      Chan.Slots (0).Header  :=
-        (Sequence_Id  => 0,
-         Timestamp_Ns => 1_000_000,
-         Msg_Type     => Msg_Kinematic_Cmd,
-         Flags        => Mbx_Flag_Valid,
-         Crc32        => Calculate_Crc32 (Payload),
-         Reserved     => 0);
-      Chan.Producer.Tail := 1;
-
-      --  Consumer reads at +1 ms
-      Try_Pop (Chan, 2_000_000, Msg_Out, Status);
-      Assert (Status = Mbx_Ok, "Pop should succeed for valid message");
-      Assert (Chan.Consumer.Head = 1, "Consumer head updated to 1");
-      Assert (Chan.Consumer.Pop_Count = 1, "Pop count incremented");
-      Assert (Msg_Out.Payload.Torque_Nm (0) = 12.0, "Torque payload verified");
-   end Test_Valid_Push_And_Pop;
-
-   procedure Test_Sequence_Gap_Detection (T : in out AUnit.Test_Cases.Test_Case'Class) is
+   procedure Test_Channel_128B_Alignment_And_Size (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
-      Chan    : Aegis_Mailbox_Channel;
-      Msg_Out : Halos_Mailbox_Msg;
-      Status  : Halos_Mailbox_Status;
-      Payload : constant Halos_Trajectory_Payload :=
+   begin
+      Assert
+        (Aegis_Mailbox_Channel'Alignment = 128,
+         "Aegis_Mailbox_Channel must have 128-byte Apple Silicon / ARM64 alignment");
+      Assert
+        (Aegis_Mailbox_Channel'Size = 18_432,
+         "Aegis_Mailbox_Channel must be 2304 bytes (18432 bits)");
+   end Test_Channel_128B_Alignment_And_Size;
+
+   procedure Test_Corrupt_Magic_And_Version (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Msg    : constant Halos_Mailbox_Msg := Make_Nominal_Msg;
+      Status : Halos_Mailbox_Status;
+   begin
+      Validate_Message
+        (Magic        => 16#DEAD_BEEF_CAFE_0000#,
+         Version      => Mailbox_Version,
+         Expected_Seq => 0,
+         Now_Ns       => 1_500_000,
+         Raw_Msg      => Msg,
+         Status       => Status);
+      Assert
+        (Status = Mbx_Err_Corrupt_Magic,
+         "Corrupt magic must return Mbx_Err_Corrupt_Magic, got " & Status'Image);
+
+      Validate_Message
+        (Magic        => Mailbox_Magic,
+         Version      => 2,
+         Expected_Seq => 0,
+         Now_Ns       => 1_500_000,
+         Raw_Msg      => Msg,
+         Status       => Status);
+      Assert
+        (Status = Mbx_Err_Version_Mismatch,
+         "Version /= 1 must return Mbx_Err_Version_Mismatch, got " & Status'Image);
+   end Test_Corrupt_Magic_And_Version;
+
+   procedure Test_CRC32_Calculation (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Zero_Payload    : constant Halos_Trajectory_Payload :=
         (Position_Rad        => [others => 0.0],
          Velocity_Rad_S      => [others => 0.0],
-         Torque_Nm           => [others => 10.0],
+         Torque_Nm           => [others => 0.0],
          Acceleration_Rad_S2 => [others => 0.0]);
+      Shifted_Payload : constant Halos_Trajectory_Payload :=
+        (Zero_Payload with delta Position_Rad => [0 => 1.0, others => 0.0]);
+      Crc1            : Unsigned_32;
+      Crc2            : Unsigned_32;
    begin
-      Init_Test_Channel (Chan);
+      Crc1 := Calculate_Crc32 (Zero_Payload);
+      Assert (Crc1 /= 0, "CRC32 should be non-zero");
 
-      --  Slot has sequence_id 5, but consumer expects 0
-      Chan.Slots (0).Payload := Payload;
-      Chan.Slots (0).Header  :=
-        (Sequence_Id  => 5,
-         Timestamp_Ns => 1_000_000,
-         Msg_Type     => Msg_Torque_Cmd,
-         Flags        => Mbx_Flag_Valid,
-         Crc32        => Calculate_Crc32 (Payload),
-         Reserved     => 0);
-      Chan.Producer.Tail := 1;
+      Crc2 := Calculate_Crc32 (Zero_Payload);
+      Assert (Crc1 = Crc2, "CRC32 calculation must be deterministic");
 
-      Try_Pop (Chan, 2_000_000, Msg_Out, Status);
-      Assert (Status = Mbx_Err_Seq_Gap, "Sequence mismatch should return Mbx_Err_Seq_Gap");
-      Assert (Chan.Consumer.Seq_Gaps = 1, "Sequence gap metric incremented");
-   end Test_Sequence_Gap_Detection;
+      Crc2 := Calculate_Crc32 (Shifted_Payload);
+      Assert (Crc1 /= Crc2, "Modified payload must produce distinct CRC32");
+   end Test_CRC32_Calculation;
+
+   procedure Test_Valid_Message_Acceptance (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Msg    : constant Halos_Mailbox_Msg := Make_Nominal_Msg (Seq_Id => 7, Ts_Ns => 1_000_000);
+      Status : Halos_Mailbox_Status;
+   begin
+      Validate_Message
+        (Magic        => Mailbox_Magic,
+         Version      => Mailbox_Version,
+         Expected_Seq => 7,
+         Now_Ns       => 2_000_000,
+         Raw_Msg      => Msg,
+         Status       => Status);
+      Assert (Status = Mbx_Ok, "Valid message must return Mbx_Ok, got " & Status'Image);
+   end Test_Valid_Message_Acceptance;
+
+   procedure Test_Sequence_Gap_And_Msg_Type (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Base_Msg     : constant Halos_Mailbox_Msg :=
+        Make_Nominal_Msg (Seq_Id => 0, Ts_Ns => 1_000_000);
+      Seq_Gap_Msg  : constant Halos_Mailbox_Msg :=
+        Make_Nominal_Msg (Seq_Id => 5, Ts_Ns => 1_000_000);
+      Msg_None_Msg : constant Halos_Mailbox_Msg :=
+        (Base_Msg with delta Header => (Base_Msg.Header with delta Msg_Type => Msg_None));
+      Unflagged    : constant Halos_Mailbox_Msg :=
+        (Base_Msg with delta Header => (Base_Msg.Header with delta Flags => Mbx_Flag_None));
+      Msg          : Halos_Mailbox_Msg := Base_Msg;
+      Status       : Halos_Mailbox_Status;
+   begin
+      Validate_Message
+        (Magic        => Mailbox_Magic,
+         Version      => Mailbox_Version,
+         Expected_Seq => 0,
+         Now_Ns       => 2_000_000,
+         Raw_Msg      => Seq_Gap_Msg,
+         Status       => Status);
+      Assert
+        (Status = Mbx_Err_Seq_Gap,
+         "Sequence mismatch must return Mbx_Err_Seq_Gap, got " & Status'Image);
+
+      Validate_Message
+        (Magic        => Mailbox_Magic,
+         Version      => Mailbox_Version,
+         Expected_Seq => 0,
+         Now_Ns       => 2_000_000,
+         Raw_Msg      => Msg_None_Msg,
+         Status       => Status);
+      Assert
+        (Status = Mbx_Err_Invalid_Msg_Type,
+         "Msg_None must return Mbx_Err_Invalid_Msg_Type, got " & Status'Image);
+
+      Test_Float_Helpers.Corrupt_Mailbox_Msg_Type (Msg => Msg, Raw_Msg_Type_Bits => 16#0000_00FE#);
+      Validate_Message
+        (Magic        => Mailbox_Magic,
+         Version      => Mailbox_Version,
+         Expected_Seq => 0,
+         Now_Ns       => 2_000_000,
+         Raw_Msg      => Msg,
+         Status       => Status);
+      Assert
+        (Status = Mbx_Err_Invalid_Msg_Type,
+         "Out-of-range Msg_Type bits must return Mbx_Err_Invalid_Msg_Type, got " & Status'Image);
+
+      Validate_Message
+        (Magic        => Mailbox_Magic,
+         Version      => Mailbox_Version,
+         Expected_Seq => 0,
+         Now_Ns       => 2_000_000,
+         Raw_Msg      => Unflagged,
+         Status       => Status);
+      Assert
+        (Status = Mbx_Err_Invalid_Payload,
+         "Missing Mbx_Flag_Valid must return Mbx_Err_Invalid_Payload, got " & Status'Image);
+
+      Msg := Base_Msg;
+      Msg.Header.Crc32 := @ xor 16#0000_00FF#;
+      Validate_Message
+        (Magic        => Mailbox_Magic,
+         Version      => Mailbox_Version,
+         Expected_Seq => 0,
+         Now_Ns       => 2_000_000,
+         Raw_Msg      => Msg,
+         Status       => Status);
+      Assert
+        (Status = Mbx_Err_Crc_Mismatch,
+         "Corrupted CRC32 must return Mbx_Err_Crc_Mismatch, got " & Status'Image);
+   end Test_Sequence_Gap_And_Msg_Type;
 
    procedure Test_Stale_Timestamp_Rejection (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
-      Chan    : Aegis_Mailbox_Channel;
-      Msg_Out : Halos_Mailbox_Msg;
-      Status  : Halos_Mailbox_Status;
-      Payload : constant Halos_Trajectory_Payload :=
-        (Position_Rad        => [others => 0.0],
-         Velocity_Rad_S      => [others => 0.0],
-         Torque_Nm           => [others => 10.0],
-         Acceleration_Rad_S2 => [others => 0.0]);
+      Msg    : constant Halos_Mailbox_Msg := Make_Nominal_Msg (Seq_Id => 0, Ts_Ns => 1_000_000);
+      Status : Halos_Mailbox_Status;
    begin
-      Init_Test_Channel (Chan);
+      Validate_Message
+        (Magic        => Mailbox_Magic,
+         Version      => Mailbox_Version,
+         Expected_Seq => 0,
+         Now_Ns       => 7_000_000,
+         Raw_Msg      => Msg,
+         Status       => Status);
+      Assert
+        (Status = Mbx_Err_Stale_Timestamp,
+         "Message older than 5 ms must return Mbx_Err_Stale_Timestamp, got " & Status'Image);
 
-      --  Timestamp 1 ms, popped at 7 ms (> 5 ms stale deadline!)
-      Chan.Slots (0).Payload := Payload;
-      Chan.Slots (0).Header  :=
-        (Sequence_Id  => 0,
-         Timestamp_Ns => 1_000_000,
-         Msg_Type     => Msg_Torque_Cmd,
-         Flags        => Mbx_Flag_Valid,
-         Crc32        => Calculate_Crc32 (Payload),
-         Reserved     => 0);
-      Chan.Producer.Tail := 1;
-
-      Try_Pop (Chan, 7_000_000, Msg_Out, Status);
-      Assert (Status = Mbx_Err_Stale_Timestamp, "Stale message should return error");
+      Validate_Message
+        (Magic        => Mailbox_Magic,
+         Version      => Mailbox_Version,
+         Expected_Seq => 0,
+         Now_Ns       => 500_000,
+         Raw_Msg      => Msg,
+         Status       => Status);
+      Assert
+        (Status = Mbx_Err_Stale_Timestamp,
+         "Future message timestamp must return Mbx_Err_Stale_Timestamp, got " & Status'Image);
    end Test_Stale_Timestamp_Rejection;
+
+   procedure Test_Payload_NaN_And_600_Bounds (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Msg    : Halos_Mailbox_Msg := Make_Nominal_Msg (Seq_Id => 0, Ts_Ns => 1_000_000);
+      Status : Halos_Mailbox_Status;
+   begin
+      --  1. IEEE-754 NaN with recomputed valid CRC32 must fail at step (8) as Invalid_Payload
+      Test_Float_Helpers.Write_Quiet_NaN (Msg.Payload.Torque_Nm (2));
+      Msg.Header.Crc32 := Calculate_Crc32 (Msg.Payload);
+      Validate_Message
+        (Magic        => Mailbox_Magic,
+         Version      => Mailbox_Version,
+         Expected_Seq => 0,
+         Now_Ns       => 1_500_000,
+         Raw_Msg      => Msg,
+         Status       => Status);
+      Assert
+        (Status = Mbx_Err_Invalid_Payload,
+         "IEEE-754 NaN payload float must return Mbx_Err_Invalid_Payload, got " & Status'Image);
+
+      --  2. Finite 600.0 Nm (> 500.0 domain bound) with valid CRC32 must also fail step (8)
+      Msg := Make_Nominal_Msg (Seq_Id => 0, Ts_Ns => 1_000_000);
+      Msg.Payload.Torque_Nm (0) := 600.0;
+      Msg.Header.Crc32 := Calculate_Crc32 (Msg.Payload);
+      Validate_Message
+        (Magic        => Mailbox_Magic,
+         Version      => Mailbox_Version,
+         Expected_Seq => 0,
+         Now_Ns       => 1_500_000,
+         Raw_Msg      => Msg,
+         Status       => Status);
+      Assert
+        (Status = Mbx_Err_Invalid_Payload,
+         "Finite out-of-range 600.0 Nm payload float must return Mbx_Err_Invalid_Payload, got "
+         & Status'Image);
+   end Test_Payload_NaN_And_600_Bounds;
 
 end Test_Halos_Mailbox;

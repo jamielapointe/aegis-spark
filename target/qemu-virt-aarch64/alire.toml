@@ -11,4 +11,4 @@ website = "https://github.com/jamielapointe/aegis-spark"
 executables = ["aegis_spark_qemu"]
 
 [[depends-on]]
-gnat_aarch64_elf = "16.1.0"
+gnat_aarch64_elf = ">=16.1.0"

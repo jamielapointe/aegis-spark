@@ -1,6 +1,6 @@
 --  Reference GPRbuild / GNATprove Project Template for spark-practice Katas
 --  Generated exercises live inside gitignored .agents/scratch/spark_practice/<slug>/
---  and build with the workspace Alire GNAT 16 / GNATprove 16 toolchain.
+--  and build with the workspace Alire GNAT FSF 16 / GNATprove >= 16.2.0 toolchain.
 
 project Practice is
 
@@ -27,20 +27,23 @@ project Practice is
    end case;
 
    package Compiler is
+      for Local_Configuration_Pragmas use "gnat_practice.adc";
+
       for Default_Switches ("Ada") use
-        ("-gnatec=" & Practice'Project_Dir & "gnat_practice.adc",
-         "-gnat2022",
+        ("-gnat2022",
          "-gnatW8",
          "-gnatwa",
          "-gnatwe",
          "-gnatw.X",
          "-gnatVa",
          "-gnata",
-         "-gnato13",
+         "-gnato11",
          "-gnaty3aAbBcefhiIklnOprStux",
-         "-gnaty-d",
          "-gnatyM100",
+         "-fstack-usage",
+         "-Wstack-usage=4096",
          "-fcallgraph-info=su,da",
+         "-gnatR2jms",
          "-fPIC");
 
       for Default_Switches ("C") use
@@ -72,6 +75,8 @@ project Practice is
         ("--mode=all",
          "--level=2",
          "--prover=cvc5,z3,altergo",
+         "--checks-as-errors=on",
+         "--proof-warnings=on",
          "--warnings=error",
          "--report=all",
          "-j0");

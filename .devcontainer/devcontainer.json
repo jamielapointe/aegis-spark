@@ -8,7 +8,10 @@
       "settings": {
         "terminal.integrated.defaultProfile.linux": "bash",
         "ada.projectFile": "aegis_spark.gpr",
-        "cmake.preset": "host-sim-debug"
+        "cmake.useCMakePresets": "always",
+        "cmake.configurePreset": "dev-debug",
+        "cmake.buildPreset": "dev-debug",
+        "cmake.testPreset": "dev-debug"
       },
       "extensions": [
         "AdaCore.ada",

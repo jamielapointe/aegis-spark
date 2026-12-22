@@ -14,11 +14,21 @@ executables = ["aegis_spark"]
 [build-profiles]
 "*" = "validation"
 
+[gpr-set-externals]
+SPARKLIB_MODE = "light"
+SPARKLIB_BUILD = "Production"
+
 [[depends-on]]
-gnatprove = "^16.2.0"
+gnat = ">=16.1"
+
+[[depends-on]]
+gnatprove = ">=16.2.0"
 
 [[depends-on]]
 sparklib = "^16.1.0"
 
 [[depends-on]]
 aunit = "^26.0.0"
+
+[[depends-on]]
+gnatformat_bin = "^26.0.0"

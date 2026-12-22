@@ -2,27 +2,48 @@ pragma Ada_2022;
 with Ada.Unchecked_Conversion;
 
 package body Halos_Mailbox
-   with SPARK_Mode => On
+  with SPARK_Mode => On
 is
 
-   function Calculate_Crc32 (Payload : Halos_Trajectory_Payload) return Unsigned_32 is
-      type U32_Words is array (1 .. 24) of Unsigned_32;
-      function To_Words is new Ada.Unchecked_Conversion
-        (Source => Halos_Trajectory_Payload, Target => U32_Words);
+   type U32_Words is array (1 .. 24) of Unsigned_32
+   with Size => 768, Alignment => 4, Component_Size => 32;
 
-      Words : constant U32_Words := To_Words (Payload);
+   function Extract_Payload_Words (Payload : Halos_Trajectory_Payload) return U32_Words
+   with
+     Global              => null,
+     --  SAFETY: Bitwise 32-bit CRC word view extracts raw bytes without IEEE-754 float loads.
+     Potentially_Invalid => Payload;
+
+   --  SAFETY: SPARK_Mode => Off isolates bitwise 768-bit payload-to-word conversion prior to
+   --  IEEE-754 finiteness validation; U32_Words has zero invalid modular bit representations.
+   function Extract_Payload_Words (Payload : Halos_Trajectory_Payload) return U32_Words
+   with SPARK_Mode => Off
+   is
+      --  SAFETY: Suppress Validity_Check so NaN/Inf float bit patterns are hashed intact by CRC-32.
+      pragma Suppress (Validity_Check);
+
+      --  SAFETY: Exact 768-bit (24 x 32-bit) value conversion from Halos_Trajectory_Payload to
+      --  unconstrained modular U32_Words without non-aliased formal parameter Address aliasing.
+      function To_U32_Words is new
+        Ada.Unchecked_Conversion (Source => Halos_Trajectory_Payload, Target => U32_Words);
+   begin
+      return To_U32_Words (Payload);
+   end Extract_Payload_Words;
+
+   function Calculate_Crc32 (Payload : Halos_Trajectory_Payload) return Unsigned_32 is
+      Words : constant U32_Words := Extract_Payload_Words (Payload);
       Crc   : Unsigned_32 := 16#FFFF_FFFF#;
       Byte  : Unsigned_32;
    begin
       for I in 1 .. 24 loop
          for B in Natural range 0 .. 3 loop
             Byte := Shift_Right (Words (I), B * 8) and 16#FF#;
-            Crc  := Crc xor Byte;
+            Crc := @ xor Byte;
             for Bit in 1 .. 8 loop
                if (Crc and 1) /= 0 then
-                  Crc := Shift_Right (Crc, 1) xor 16#EDB8_8320#;
+                  Crc := Shift_Right (@, 1) xor 16#EDB8_8320#;
                else
-                  Crc := Shift_Right (Crc, 1);
+                  Crc := Shift_Right (@, 1);
                end if;
             end loop;
          end loop;
@@ -33,10 +54,6 @@ is
    function Validate_Payload_Floats (Payload : Halos_Trajectory_Payload) return Boolean is
    begin
       for I in Dof_Index loop
-         pragma Warnings
-           (GNATprove, Off,
-            "attribute ""Valid"" is assumed to return True",
-            Reason => "Defensive runtime validation at FFI boundary");
          if not Payload.Position_Rad (I)'Valid
            or else not Payload.Velocity_Rad_S (I)'Valid
            or else not Payload.Torque_Nm (I)'Valid
@@ -44,95 +61,97 @@ is
          then
             return False;
          end if;
-         pragma Warnings
-           (GNATprove, On,
-            "attribute ""Valid"" is assumed to return True");
+
+         pragma
+           Loop_Invariant
+             (for all K in Dof_Index'First .. I =>
+                Payload.Position_Rad (K)'Valid
+                and then Payload.Velocity_Rad_S (K)'Valid
+                and then Payload.Torque_Nm (K)'Valid
+                and then Payload.Acceleration_Rad_S2 (K)'Valid);
       end loop;
+
+      for I in Dof_Index loop
+         if Payload.Position_Rad (I) < -Max_Position_Rad
+           or else Payload.Position_Rad (I) > Max_Position_Rad
+           or else Payload.Velocity_Rad_S (I) < -Max_Velocity_Rad_S
+           or else Payload.Velocity_Rad_S (I) > Max_Velocity_Rad_S
+           or else Payload.Torque_Nm (I) < -Max_Torque_Nm
+           or else Payload.Torque_Nm (I) > Max_Torque_Nm
+           or else Payload.Acceleration_Rad_S2 (I) < -Max_Acceleration_S2
+           or else Payload.Acceleration_Rad_S2 (I) > Max_Acceleration_S2
+         then
+            return False;
+         end if;
+
+         pragma
+           Loop_Invariant
+             (Payload'Valid_Scalars
+                and then (for all K in Dof_Index'First .. I =>
+                            Payload.Position_Rad (K) >= -Max_Position_Rad
+                            and then Payload.Position_Rad (K) <= Max_Position_Rad
+                            and then Payload.Velocity_Rad_S (K) >= -Max_Velocity_Rad_S
+                            and then Payload.Velocity_Rad_S (K) <= Max_Velocity_Rad_S
+                            and then Payload.Torque_Nm (K) >= -Max_Torque_Nm
+                            and then Payload.Torque_Nm (K) <= Max_Torque_Nm
+                            and then Payload.Acceleration_Rad_S2 (K) >= -Max_Acceleration_S2
+                            and then Payload.Acceleration_Rad_S2 (K) <= Max_Acceleration_S2));
+      end loop;
+
       return True;
    end Validate_Payload_Floats;
 
-   procedure Try_Pop
-     (Chan    : in out Aegis_Mailbox_Channel;
-      Now_Ns  :        Unsigned_64;
-      Msg_Out :    out Halos_Mailbox_Msg;
-      Status  :    out Halos_Mailbox_Status)
-   is
-      Local_Head : Unsigned_64;
-      Local_Tail : Unsigned_64;
-      Slot_Idx   : Slot_Index;
-      Local_Msg  : Halos_Mailbox_Msg;
+   procedure Validate_Message
+     (Magic        : Unsigned_64;
+      Version      : Unsigned_32;
+      Expected_Seq : Unsigned_64;
+      Now_Ns       : Unsigned_64;
+      Raw_Msg      : Halos_Mailbox_Msg;
+      Status       : out Halos_Mailbox_Status) is
    begin
-      Msg_Out :=
-        (Header  =>
-           (Sequence_Id  => 0,
-            Timestamp_Ns => 0,
-            Msg_Type     => Msg_None,
-            Flags        => Mbx_Flag_None,
-            Crc32        => 0,
-            Reserved     => 0),
-         Payload =>
-           (Position_Rad        => [others => 0.0],
-            Velocity_Rad_S      => [others => 0.0],
-            Torque_Nm           => [others => 0.0],
-            Acceleration_Rad_S2 => [others => 0.0]));
-
-      if Chan.Config.Magic /= Mailbox_Magic then
+      if Magic /= Mailbox_Magic then
          Status := Mbx_Err_Corrupt_Magic;
          return;
       end if;
 
-      if Chan.Config.Version /= 1 then
+      if Version /= Mailbox_Version then
          Status := Mbx_Err_Version_Mismatch;
          return;
       end if;
 
-      Local_Head := Unsigned_64 (Chan.Consumer.Head);
-
-      if Local_Head = Chan.Consumer.Cached_Tail then
-         Local_Tail := Unsigned_64 (Chan.Producer.Tail);
-         Chan.Consumer.Cached_Tail := Local_Tail;
-         if Local_Head = Local_Tail then
-            Status := Mbx_Err_Empty;
-            return;
-         end if;
-      end if;
-
-      Slot_Idx  := Slot_Index (Local_Head and (Mailbox_Capacity - 1));
-      Local_Msg := Chan.Slots (Slot_Idx);
-
-      if Local_Msg.Header.Sequence_Id /= Local_Head then
-         Chan.Consumer.Seq_Gaps := Chan.Consumer.Seq_Gaps + 1;
+      if Raw_Msg.Header.Sequence_Id /= Expected_Seq then
          Status := Mbx_Err_Seq_Gap;
          return;
       end if;
 
-      if (Local_Msg.Header.Flags and Mbx_Flag_Valid) = 0 then
+      if not Raw_Msg.Header.Msg_Type'Valid or else Raw_Msg.Header.Msg_Type = Msg_None then
+         Status := Mbx_Err_Invalid_Msg_Type;
+         return;
+      end if;
+
+      if (Raw_Msg.Header.Flags and Mbx_Flag_Valid) = 0 then
          Status := Mbx_Err_Invalid_Payload;
          return;
       end if;
 
-      if Calculate_Crc32 (Local_Msg.Payload) /= Local_Msg.Header.Crc32 then
-         Chan.Consumer.Crc_Errors := Chan.Consumer.Crc_Errors + 1;
+      if Calculate_Crc32 (Raw_Msg.Payload) /= Raw_Msg.Header.Crc32 then
          Status := Mbx_Err_Crc_Mismatch;
          return;
       end if;
 
-      if Now_Ns < Local_Msg.Header.Timestamp_Ns
-        or else (Now_Ns - Local_Msg.Header.Timestamp_Ns) > 5_000_000
+      if Now_Ns < Raw_Msg.Header.Timestamp_Ns
+        or else (Now_Ns - Raw_Msg.Header.Timestamp_Ns) > Max_Msg_Age_Ns
       then
          Status := Mbx_Err_Stale_Timestamp;
          return;
       end if;
 
-      if not Validate_Payload_Floats (Local_Msg.Payload) then
+      if not Validate_Payload_Floats (Raw_Msg.Payload) then
          Status := Mbx_Err_Invalid_Payload;
          return;
       end if;
 
-      Chan.Consumer.Head      := Local_Head + 1;
-      Chan.Consumer.Pop_Count := Chan.Consumer.Pop_Count + 1;
-      Msg_Out                 := Local_Msg;
-      Status                  := Mbx_Ok;
-   end Try_Pop;
+      Status := Mbx_Ok;
+   end Validate_Message;
 
 end Halos_Mailbox;

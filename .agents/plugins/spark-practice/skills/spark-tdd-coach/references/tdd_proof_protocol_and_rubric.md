@@ -6,10 +6,11 @@ governing every `spark-tdd-coach` exercise across all four tracks (`spark`, `spa
 
 Unlike conventional unit-test TDD—which samples finite input points—this protocol fuses
 **4-Tier Fault-Injection Testing** with **Deductive Formal Verification**
-(`gnatprove --mode=all --level=4 --prover=cvc5,z3,altergo --warnings=error`;
-[SPARK UG 7.1 `28.0w`](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/how_to_run_gnatprove.html),
-[Appendix A](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/appendix/command_line_invocation.html))
-to prove safety properties across **100% of reachable inputs**.
+(`gnatprove --mode=all --level=4 --prover=cvc5,z3,altergo --checks-as-errors=on --proof-warnings=on --warnings=error --report=all`;
+[SPARK UG 7.1](https://docs.adacore.com/spark2014-docs/html/ug/en/source/how_to_run_gnatprove.html),
+[Appendix A](https://docs.adacore.com/spark2014-docs/html/ug/en/appendix/command_line_invocation.html))
+to prove safety properties across **100% of reachable inputs** under the **GNAT FSF 16 (`SPARK 25 + SPARK 26`)**
+language boundary.
 
 ---
 
@@ -139,7 +140,10 @@ When a learner encounters a `gnatprove` counterexample, flow error, or FFI layou
 
 1. **Explain the Formal / Hardware Mechanism**: Point out *why* Why3 havocked an unmodified array suffix, *why* eager
    `and` failed to guard an index check, or *why* an `Async_Writers => True` register cannot be read twice in an `if`
-   condition—citing the exact live AdaCore `28.0w` section (`spark2014_ug` / `spark2014_rm`).
+   condition—citing the exact canonical AdaCore SPARK 2014 section
+   (`https://docs.adacore.com/spark2014-docs/html/{ug,lrm}/...`) and port-80 ACAA Ada 2022 + 2025 Amd. 1 LRM clause
+   (`http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-TOC.html` — plain `http://` port 80 only, never `https://`,
+   skip `RM-0-4.html`/`AA-0-4.html`, never follow `class="Honey"` links).
 2. **Never Paste Solution Code Unsolicited**: Guide the learner to write the invariant or contract fix themselves.
 3. **Explicit Surrender Override Only**: Output a complete reference solution **only** when the learner explicitly
    states:
@@ -158,9 +162,12 @@ pixi run spark-practice verify <slug-or-dir> --phase red
 
 ### 4.1 The Three Mandatory Red-Phase Oracle Checks
 
-1. **Zero-Warning Build Gate (`exit 0`)**:
-   - `gprbuild` compiles all Ada/SPARK sources and the Ada 4-tier test harness under `-gnat2022 -gnatwa -gnatwe` (plus
-     `gnat_practice.adc` Jorvik/zero-heap restrictions) with zero errors and zero warnings.
+1. **Zero-Warning Build, Formatting & Ghost-Stripping Gate (`exit 0`)**:
+   - `gnatformat --no-subprojects --check` passes on `practice.gpr` (and `practice_tests.gpr` on `spark` track).
+   - `gprbuild` compiles all Ada/SPARK sources and the Ada 4-tier test harness under
+     `-gnat2022 -gnatwa -gnatwe -gnato11` (`-gnato13 -gnateE` + `Initialize_Scalars` + `-Sin` in `practice_tests.gpr`)
+     with zero errors, zero warnings, `.su` stack-usage and `-gnatR2jms` ABI JSON artifacts, and `0` leaked
+     `_*___ghost_*` symbols in `.o`/`.a` binaries.
    - For FFI tracks (`spark-c23`, `spark-cpp23`, `spark-c23-cpp23`), Clang 23 / CMake 4.5+ compiles all C23/C++23 units
      and GoogleTest binaries under `-Wall -Wextra -Wpedantic -Werror` (verifying `static_assert` ABI parity upfront!).
 2. **Deterministic Unimplemented Failure of Inner Test Binary**:
@@ -205,14 +212,16 @@ pixi run spark-practice verify <slug-or-dir> --phase green --level 4
 ### 5.1 Gate A: Deductive Formal Verification (`gnatprove --level=4`)
 
 Executes multi-prover verification across Stone, Bronze, Silver, and Gold tiers
-([SPARK UG Appendix A `28.0w`](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/appendix/command_line_invocation.html)):
+([SPARK UG Appendix A](https://docs.adacore.com/spark2014-docs/html/ug/en/appendix/command_line_invocation.html)):
 
 ```bash
 alr --non-interactive exec -- gnatprove -P practice.gpr \
-  --mode=all --level=4 --prover=cvc5,z3,altergo --warnings=error --report=all -j0
+  --mode=all --level=4 --prover=cvc5,z3,altergo \
+  --checks-as-errors=on --proof-warnings=on --warnings=error --report=all -j0
 ```
 
-- **Required Outcome**: **0 unproved VCs**, **0 flow errors**, **0 warnings**, and **0 unjustified annotations**.
+- **Required Outcome**: **0 unproved VCs** and **0 warnings** across both `gnatprove.sarif` (SARIF v2.1.0) and
+  `gnatprove.out`, **0 leaked `_*___ghost_*` symbols**, and **0 unjustified annotations**.
 
 ### 5.2 Gate B: The Mandatory 4-Tier Dynamic Test Suite (`AUnit` / Ada Harness & `GoogleTest`)
 
@@ -232,8 +241,8 @@ FFI tracks) validates that contracts match concrete physical robotics scenarios 
 
 A formal proof silenced with an unchecked assumption is worse than no proof at all—it creates false certification
 confidence
-([SPARK UG 7.3.4 `28.0w`](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/how_to_use_gnatprove_in_a_team.html#justifying-check-messages),
-[Appendix E](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/appendix/additional_annotate_pragmas.html)):
+([SPARK UG 7.3.4](https://docs.adacore.com/spark2014-docs/html/ug/en/source/how_to_use_gnatprove_in_a_team.html#justifying-check-messages),
+[Appendix E](https://docs.adacore.com/spark2014-docs/html/ug/en/appendix/additional_annotate_pragmas.html)):
 
 1. **Strictly Forbidden**:
    - Suppressing any unproved overflow, division, array index, range, loop invariant, or postcondition check with
@@ -269,10 +278,12 @@ pillars:
 - Replaces raw `Float` / `Integer` parameters with constrained nominal domain types (`Torque_Nm`, `Wheel_Speed_Mps`,
   `mod 2**N`, fixed-point `delta`) so unit-mixing and IEEE-754 `NaN`/`±Inf` are statically impossible inside the core.
 - Uses idiomatic Ada 2022 constructs: target-name `@`
-  ([RM 5.2](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/statements.html#assignment-statements)),
-  square-bracket aggregates `[others => 0.0]`, delta aggregates `(Env'Old with delta ...)`
-  ([RM 4.3.4](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/names-and-expressions.html#delta-aggregates)),
-  `declare` expressions, and `.ads` expression functions.
+  ([SPARK RM 5.2](https://docs.adacore.com/spark2014-docs/html/lrm/statements.html#assignment-statements),
+  [ACAA LRM 5.2.1](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-5-2-1.html)), square-bracket aggregates
+  `[others => 0.0]`, delta aggregates `(Env'Old with delta ...)`
+  ([SPARK RM 4.3.4](https://docs.adacore.com/spark2014-docs/html/lrm/names-and-expressions.html#delta-aggregates),
+  [ACAA LRM 4.3.4](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-4-3-4.html)), `declare` expressions, and `.ads`
+  expression functions.
 - Uses `and then` / `or else` consistently wherever short-circuit proof hypotheses are required.
 
 ### Pillar 2: Silver AoRTE & Gold Functional Completeness
@@ -288,8 +299,10 @@ pillars:
 
 ### Pillar 3: Zero-Heap, Bounded-Stack & WCET Determinism
 
-- Complies strictly with `gnat.adc` (`pragma Profile (Jorvik)`, `No_Allocators`, `No_Implicit_Heap_Allocations`,
-  `No_Secondary_Stack`, `No_Recursion`) and C23/C++23 zero-malloc rules (`cppcoreguidelines-no-malloc`, `-Werror=vla`).
+- Complies strictly with `gnat_practice.adc` (`pragma Profile (Jorvik)`, `No_Allocators`, `No_Local_Allocators`,
+  `No_Anonymous_Allocators`, `No_Implicit_Heap_Allocations`, `No_Secondary_Stack`, `No_Finalization` — paired with Ada
+  2022 `with No_Controlled_Parts` type aspects where needed — `No_Exception_Propagation`, `No_Recursion`, `-gnato11` +
+  `Assertions => Minimized`) and C23/C++23 zero-malloc rules (`cppcoreguidelines-no-malloc`, `-Werror=vla`).
 - Never returns unconstrained arrays (`String`, `array (Positive range <>)`) that trigger secondary-stack frames; uses
   fixed-size constrained array types or `out` parameters so `-fcallgraph-info=su,da` proves static worst-case stack
   size.
@@ -298,12 +311,13 @@ pillars:
 
 ### Pillar 4: Cross-Language C23 / C++23 FFI Boundary Integrity
 
-- Implements the **2-Layer Ingress Pattern** on exported `Convention => C` gates: marks foreign inputs
-  `Potentially_Invalid`
-  ([SPARK UG 5.5.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#aspect-potentially-invalid)),
-  validates `'Valid` / `'Valid_Scalars` and `nullptr` before entering the Gold SPARK core, and isolates imported C23
-  leaf calls inside thin `SPARK_Mode => Off` `.adb` bodies behind `SPARK_Mode => On` `.ads` contracts
-  ([UG 7.4.7](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/how_to_write_subprogram_contracts.html#writing-contracts-on-imported-subprograms)).
+- Implements the **2-Layer Zero-Trust Ingress Pattern** on exported `Convention => C` gates: marks foreign inputs and
+  untrusted `in out` state structs `Potentially_Invalid` (with `--  SAFETY:` within 3 lines above)
+  ([SPARK UG 5.5.5](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#aspect-potentially-invalid)),
+  validates `'Valid` / `'Valid_Scalars` on raw `C_float` / fixed-width enum values and `nullptr` before entering the
+  Gold SPARK core, and isolates imported C23 leaf calls inside thin `SPARK_Mode => Off` `.adb` bodies (documented with
+  `--  SAFETY:`) behind `SPARK_Mode => On` `.ads` contracts
+  ([UG 7.4.7](https://docs.adacore.com/spark2014-docs/html/ug/en/source/how_to_write_subprogram_contracts.html#writing-contracts-on-imported-subprograms)).
 - Verifies binary layout parity (`sizeof`, `alignof`, `offsetof`, fixed-width C23 enums `enum ... : int32_t`) via
   compile-time `static_assert`s.
 - Enforces `-fno-exceptions -fno-rtti`, Google C++ Style `<cstdint>` types, `std::expected<T, E>` without throwing

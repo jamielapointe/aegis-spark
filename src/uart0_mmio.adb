@@ -1,15 +1,12 @@
 pragma Ada_2022;
 
---  Proof-of-Concept implementation for UART0 MMIO register access in SPARK Ada 2022.
---  Note: Do not invoke Uart0_Init or Uart0_Putc on a host OS without hardware emulation
---  (e.g., QEMU/Renode) mapping physical peripheral address 16#4000_1000#.
 package body Uart0_Mmio
-   with SPARK_Mode => On
+  with SPARK_Mode => On
 is
 
    procedure Uart0_Init (Baud_Divisor : Unsigned_32) is
    begin
-      --  Disable peripheral before configuring (compiles to a single 32-bit zero store)
+      --  1. Disable peripheral before reprogramming baud and line-control registers
       CR_Reg :=
         (Enable     => False,
          Tx_En      => False,
@@ -18,9 +15,23 @@ is
          Loopback   => False,
          Reserved_2 => 0);
 
+      --  2. Program integer and fractional baud rate divisors (PL011 UARTIBRD + UARTFBRD)
       BAUD_Reg := Baud_Divisor;
+      FBRD_Reg := 0;
 
-      --  Enable UART with TX and RX active (compiles to a single 32-bit immediate store)
+      --  3. Program PL011 UARTLCR_H (8 data bits, 1 stop bit, no parity, hardware FIFOs enabled)
+      --     to latch IBRD/FBRD into the hardware baud generator
+      LCR_H_Reg :=
+        (Brk      => False,
+         Pen      => False,
+         Eps      => False,
+         Stp2     => False,
+         Fen      => True,
+         Wlen     => 3,
+         Sps      => False,
+         Reserved => 0);
+
+      --  4. Enable UART with TX and RX active (single 32-bit Full_Access_Only store)
       CR_Reg :=
         (Enable     => True,
          Tx_En      => True,
@@ -30,10 +41,7 @@ is
          Reserved_2 => 0);
    end Uart0_Init;
 
-   procedure Uart0_Putc
-     (Byte      :     Unsigned_8;
-      Timed_Out : out Boolean)
-   is
+   procedure Uart0_Putc (Byte : Unsigned_8; Timed_Out : out Boolean) is
       Current_Status : Uart_Status_Reg;
    begin
       for Spin in 1 .. Max_Tx_Poll_Spins loop
@@ -41,29 +49,29 @@ is
          Current_Status := SR_Reg;
 
          if Current_Status.Tx_Empty then
-            DR_Reg    := (Data => Byte, Reserved => 0);
+            DR_Reg := (Data => Byte, Reserved => 0);
             Timed_Out := False;
             return;
          end if;
+
+         pragma Loop_Invariant (not Current_Status.Tx_Empty);
       end loop;
 
       Timed_Out := True;
    end Uart0_Putc;
 
-   procedure Uart0_Puts
-     (Str       :     String;
-      Timed_Out : out Boolean)
-   is
+   procedure Uart0_Puts (Str : String; Timed_Out : out Boolean) is
       Char_Timed_Out : Boolean;
    begin
       Timed_Out := False;
       for Idx in Str'Range loop
-         Uart0_Putc (Byte      => Character'Pos (Str (Idx)),
-                     Timed_Out => Char_Timed_Out);
+         Uart0_Putc (Byte => Character'Pos (Str (Idx)), Timed_Out => Char_Timed_Out);
          if Char_Timed_Out then
             Timed_Out := True;
             return;
          end if;
+
+         pragma Loop_Invariant (not Char_Timed_Out and then not Timed_Out);
       end loop;
    end Uart0_Puts;
 

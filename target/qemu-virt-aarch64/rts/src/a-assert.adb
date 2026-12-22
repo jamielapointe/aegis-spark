@@ -30,7 +30,7 @@
 ------------------------------------------------------------------------------
 
 package body Ada.Assertions with
-  SPARK_Mode => Off
+  SPARK_Mode => Off --  GNAT bare-metal ZFP runtime body raising Assertion_Error
 is
    ------------
    -- Assert --

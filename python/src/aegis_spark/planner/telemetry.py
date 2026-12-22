@@ -14,10 +14,11 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from aegis_spark.ffi import HALOS_DOF_COUNT, HalosHsmState
+
 
 if TYPE_CHECKING:
-    from simulation.agent_planner_demo.safety_bridge import SafetyInterceptionResult
-from tests.python.aegis_ffi import HalosHsmState
+    from aegis_spark.planner.safety_bridge import SafetyInterceptionResult
 
 
 TORQUE_TOLERANCE_NM: float = 1e-4
@@ -35,12 +36,14 @@ class TelemetryDashboard:
 
         Args:
             headless: Force headless text-table rendering without alternate screen.
-            file: Output stream (default sys.stdout).
+            file: Output stream (default ``sys.stdout``).
         """
         output_file = file or sys.stdout
         self._headless = headless or not getattr(output_file, "isatty", lambda: False)()
         self._console = Console(
-            file=output_file, highlight=False, force_terminal=not self._headless
+            file=output_file,
+            highlight=False,
+            force_terminal=not self._headless,
         )
         self._live: Live | None = None
 
@@ -73,7 +76,7 @@ class TelemetryDashboard:
         """Render a single simulation step's safety telemetry.
 
         Args:
-            result: SafetyInterceptionResult from the safety bridge.
+            result: ``SafetyInterceptionResult`` from the safety bridge.
             total_steps: Total scheduled simulation steps.
         """
         renderable = self._build_dashboard_renderable(result, total_steps)
@@ -99,9 +102,8 @@ class TelemetryDashboard:
             total_steps: Total number of simulation steps.
 
         Returns:
-            Rich Panel containing summary table and joint torque telemetry.
+            Rich ``Panel`` containing summary table and joint torque telemetry.
         """
-        # Safety state coloring and text
         if result.hsm_state == HalosHsmState.HALOS_HSM_ACTIVE:
             state_text = Text("● ACTIVE (Normal Operation)", style="bold green")
         elif result.hsm_state == HalosHsmState.HALOS_HSM_DEGRADED:
@@ -113,7 +115,6 @@ class TelemetryDashboard:
                 "✖ FAULT_ESTOP (Fail-Safe Latched to 0.0 Nm)", style="bold red"
             )
 
-        # Top summary table
         summary = Table.grid(padding=(0, 2))
         summary.add_column(style="bold")
         summary.add_column()
@@ -145,7 +146,6 @@ class TelemetryDashboard:
             "Invariant 1 (Zero-Torque Fail-Safe) Verified",
         )
 
-        # 6-DOF Joint Torques Table
         joint_table = Table(
             title="6-DOF Joint Torque Interception Telemetry",
             title_style="bold cyan",
@@ -159,7 +159,7 @@ class TelemetryDashboard:
         joint_table.add_column("Delta (Nm)", justify="right")
         joint_table.add_column("Status", justify="center")
 
-        for i in range(6):
+        for i in range(HALOS_DOF_COUNT):
             cmd_tau = result.commanded_torque_nm[i]
             safe_tau = result.safe_torque_nm[i]
             delta = abs(cmd_tau - safe_tau)
@@ -184,7 +184,6 @@ class TelemetryDashboard:
                 style=row_style,
             )
 
-        # Composite Panel
         composite = Table.grid(padding=(1, 0))
         composite.add_row(summary)
         composite.add_row(joint_table)

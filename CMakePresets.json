@@ -28,13 +28,10 @@
         "deprecated": true
       },
       "cacheVariables": {
-        "CMAKE_C_COMPILER": "clang",
-        "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "CMAKE_COLOR_DIAGNOSTICS": "ON",
         "CMAKE_CXX_SCAN_FOR_MODULES": "OFF",
         "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
-        "BUILD_TESTING": "ON",
         "AEGIS_TARGET_MODE": "host_sim"
       }
     },
@@ -42,7 +39,7 @@
       "name": "pixi-base",
       "hidden": true,
       "inherits": "base",
-      "description": "Inherits base when running inside an activated Pixi ($CONDA_PREFIX) shell",
+      "description": "Inherits base when running inside an activated Pixi ($CONDA_PREFIX) environment",
       "condition": {
         "type": "notEquals",
         "lhs": "$env{CONDA_PREFIX}",
@@ -55,55 +52,13 @@
       }
     },
     {
-      "name": "host-sim-debug",
-      "inherits": "base",
-      "displayName": "Host Simulation Debug",
-      "description": "Host-native SIL simulation debug build with assertions and full test suite enabled",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "WARNINGS_AS_ERRORS": "ON"
-      }
-    },
-    {
-      "name": "host-sim-asan",
-      "inherits": "base",
-      "displayName": "Host Simulation ASan/UBSan",
-      "description": "Host-native SIL simulation with AddressSanitizer and UndefinedBehaviorSanitizer",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "ENABLE_SANITIZER_ADDRESS": "ON",
-        "ENABLE_SANITIZER_UNDEFINED": "ON",
-        "WARNINGS_AS_ERRORS": "ON"
-      }
-    },
-    {
-      "name": "host-release",
-      "inherits": "base",
-      "displayName": "Host Release",
-      "description": "Optimized host release build with SPDX 3.0.1 SBOM generation",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "BUILD_TESTING": "ON",
-        "CMAKE_INSTALL_SBOM_FORMATS": "spdx-3.0.1+json"
-      }
-    },
-    {
-      "name": "qemu-arm64",
-      "inherits": "base",
-      "displayName": "QEMU Virt ARM64 Emulation",
-      "description": "Bare-metal ARM64 QEMU virt PIL target configuration with PL011 MMIO",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "AEGIS_TARGET_MODE": "qemu_virt"
-      }
-    },
-    {
       "name": "dev-debug",
       "inherits": "pixi-base",
       "displayName": "Developer Debug",
-      "description": "Fast local Pixi debug preset for rapid Host SIL iteration",
+      "description": "Fast local Pixi debug preset for Host SIL iteration (Linux x86_64, Linux aarch64, macOS arm64)",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_TESTING": "ON",
         "WARNINGS_AS_ERRORS": "ON"
       }
     },
@@ -114,6 +69,7 @@
       "description": "Strict CI debug build with AddressSanitizer, UndefinedBehaviorSanitizer, and warnings as errors",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_TESTING": "ON",
         "ENABLE_SANITIZER_ADDRESS": "ON",
         "ENABLE_SANITIZER_UNDEFINED": "ON",
         "WARNINGS_AS_ERRORS": "ON"
@@ -122,12 +78,14 @@
     {
       "name": "dev-release",
       "inherits": "pixi-base",
-      "displayName": "Developer Release (IPO + SPDX SBOM)",
-      "description": "Optimized Pixi release build with IPO/LTO and SPDX 3.0.1 JSON-LD SBOM emission",
+      "displayName": "Developer Release (IPO + CPS + SPDX 3.0.1 SBOM)",
+      "description": "Optimized Pixi release build with IPO/LTO, CPS metadata, and SPDX 3.0.1 JSON-LD SBOM emission",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON",
         "ENABLE_IPO": "ON",
-        "CMAKE_INSTALL_SBOM_FORMATS": "spdx-3.0.1+json"
+        "CMAKE_INSTALL_SBOM_FORMATS": "spdx-3.0.1+json",
+        "WARNINGS_AS_ERRORS": "ON"
       }
     },
     {
@@ -137,37 +95,82 @@
       "description": "Concurrency verification build with ThreadSanitizer and warnings as errors",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "BUILD_TESTING": "ON",
         "ENABLE_SANITIZER_THREAD": "ON",
-        "ENABLE_TSAN": "ON",
+        "WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "sysroot-release",
+      "inherits": "base",
+      "displayName": "Air-Gapped Sysroot Release",
+      "description": "Standalone air-gapped or vendor SDK release build without Pixi ($CONDA_PREFIX)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "OFF",
+        "ENABLE_IPO": "ON",
+        "CMAKE_INSTALL_SBOM_FORMATS": "spdx-3.0.1+json"
+      }
+    },
+    {
+      "name": "qemu-arm64",
+      "inherits": "base",
+      "displayName": "QEMU Virt ARM64 Bare-Metal PIL",
+      "description": "Bare-metal ARM64 QEMU virt PIL target configuration with PL011 MMIO",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON",
+        "AEGIS_TARGET_MODE": "qemu_virt",
+        "AEGIS_ENABLE_QEMU_PIL": "ON"
+      }
+    },
+    {
+      "name": "cross-linux-aarch64",
+      "inherits": "base",
+      "displayName": "Cross Linux AArch64 (IGX Thor / Orin)",
+      "description": "Cross-compile for Linux aarch64 via Clang 23 + LLD + sysroot/QEMU (with freestanding static fallback)",
+      "toolchainFile": "${fileDir}/cmake/toolchains/aarch64-linux-gnu.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON",
+        "AEGIS_TARGET_MODE": "host_sim",
+        "WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "qnx-aarch64",
+      "inherits": "base",
+      "displayName": "QNX Neutrino 8.0 AArch64 (SDP 8.0)",
+      "description": "Cross-compile for QNX Neutrino RTOS 8.0 aarch64le against $QNX_TARGET (Clang 23 or qcc)",
+      "toolchainFile": "${fileDir}/cmake/toolchains/qnx-aarch64.cmake",
+      "condition": {
+        "type": "notEquals",
+        "lhs": "$env{QNX_TARGET}",
+        "rhs": ""
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON",
+        "AEGIS_TARGET_MODE": "qnx_aarch64",
+        "WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "qnx-aarch64-ci",
+      "inherits": "base",
+      "displayName": "QNX Neutrino 8.0 AArch64 (Freestanding CI)",
+      "description": "Always-on freestanding QNX 8.0 aarch64 ELF EM_AARCH64 + SPARK ZFP PIC static verification without QNX SDP",
+      "toolchainFile": "${fileDir}/cmake/toolchains/qnx-aarch64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON",
+        "AEGIS_TARGET_MODE": "qnx_aarch64",
+        "AEGIS_QNX_FREESTANDING_CHECK": "ON",
         "WARNINGS_AS_ERRORS": "ON"
       }
     }
   ],
   "buildPresets": [
-    {
-      "name": "host-sim-debug",
-      "configurePreset": "host-sim-debug",
-      "displayName": "Build Host Simulation Debug",
-      "description": "Build targets for configure preset ${presetName}"
-    },
-    {
-      "name": "host-sim-asan",
-      "configurePreset": "host-sim-asan",
-      "displayName": "Build Host Simulation ASan",
-      "description": "Build targets for configure preset ${presetName}"
-    },
-    {
-      "name": "host-release",
-      "configurePreset": "host-release",
-      "displayName": "Build Host Release",
-      "description": "Build targets for configure preset ${presetName}"
-    },
-    {
-      "name": "qemu-arm64",
-      "configurePreset": "qemu-arm64",
-      "displayName": "Build QEMU ARM64 Target",
-      "description": "Build targets for configure preset ${presetName}"
-    },
     {
       "name": "dev-debug",
       "configurePreset": "dev-debug",
@@ -177,7 +180,7 @@
     {
       "name": "ci-debug",
       "configurePreset": "ci-debug",
-      "displayName": "Build CI Debug",
+      "displayName": "Build CI Debug (ASan + UBSan)",
       "description": "Build targets for configure preset ${presetName}"
     },
     {
@@ -190,6 +193,36 @@
       "name": "ci-tsan",
       "configurePreset": "ci-tsan",
       "displayName": "Build CI TSan",
+      "description": "Build targets for configure preset ${presetName}"
+    },
+    {
+      "name": "sysroot-release",
+      "configurePreset": "sysroot-release",
+      "displayName": "Build Air-Gapped Sysroot Release",
+      "description": "Build targets for configure preset ${presetName}"
+    },
+    {
+      "name": "qemu-arm64",
+      "configurePreset": "qemu-arm64",
+      "displayName": "Build QEMU ARM64 Bare-Metal Target",
+      "description": "Build targets for configure preset ${presetName}"
+    },
+    {
+      "name": "cross-linux-aarch64",
+      "configurePreset": "cross-linux-aarch64",
+      "displayName": "Build Cross Linux AArch64",
+      "description": "Build targets for configure preset ${presetName}"
+    },
+    {
+      "name": "qnx-aarch64",
+      "configurePreset": "qnx-aarch64",
+      "displayName": "Build QNX 8.0 AArch64",
+      "description": "Build targets for configure preset ${presetName}"
+    },
+    {
+      "name": "qnx-aarch64-ci",
+      "configurePreset": "qnx-aarch64-ci",
+      "displayName": "Build QNX 8.0 AArch64 (Freestanding CI)",
       "description": "Build targets for configure preset ${presetName}"
     }
   ],
@@ -206,70 +239,22 @@
         "outputJUnitFile": "${sourceDir}/build/${presetName}/junit.xml"
       },
       "execution": {
+        "jobs": "",
         "noTestsAction": "error",
         "stopOnFailure": false
-      }
-    },
-    {
-      "name": "host-sim-debug",
-      "inherits": "test-base",
-      "configurePreset": "host-sim-debug",
-      "displayName": "Test Host Simulation Debug",
-      "filter": {
-        "exclude": {
-          "name": "^spark_formal_proof$"
-        }
-      }
-    },
-    {
-      "name": "host-sim-asan",
-      "inherits": "test-base",
-      "configurePreset": "host-sim-asan",
-      "displayName": "Test Host Simulation ASan",
-      "filter": {
-        "include": {
-          "label": "^gtest$"
-        }
-      }
-    },
-    {
-      "name": "host-release",
-      "inherits": "test-base",
-      "configurePreset": "host-release",
-      "displayName": "Test Host Release",
-      "filter": {
-        "exclude": {
-          "name": "^spark_formal_proof$"
-        }
-      }
-    },
-    {
-      "name": "qemu-arm64",
-      "inherits": "test-base",
-      "configurePreset": "qemu-arm64",
-      "displayName": "Test QEMU ARM64 Emulation",
-      "filter": {
-        "include": {
-          "name": "^qemu_smoke$"
-        }
       }
     },
     {
       "name": "dev-debug",
       "inherits": "test-base",
       "configurePreset": "dev-debug",
-      "displayName": "Test Developer Debug",
-      "filter": {
-        "exclude": {
-          "name": "^spark_formal_proof$"
-        }
-      }
+      "displayName": "Test Developer Debug"
     },
     {
       "name": "ci-debug",
       "inherits": "test-base",
       "configurePreset": "ci-debug",
-      "displayName": "Test CI Debug",
+      "displayName": "Test CI Debug (ASan + UBSan)",
       "filter": {
         "include": {
           "label": "^gtest$"
@@ -280,12 +265,7 @@
       "name": "dev-release",
       "inherits": "test-base",
       "configurePreset": "dev-release",
-      "displayName": "Test Developer Release",
-      "filter": {
-        "exclude": {
-          "name": "^spark_formal_proof$"
-        }
-      }
+      "displayName": "Test Developer Release"
     },
     {
       "name": "ci-tsan",
@@ -302,89 +282,68 @@
           "label": "^gtest$"
         }
       }
+    },
+    {
+      "name": "sysroot-release",
+      "inherits": "test-base",
+      "configurePreset": "sysroot-release",
+      "displayName": "Test Air-Gapped Sysroot Release",
+      "execution": {
+        "jobs": "",
+        "noTestsAction": "ignore",
+        "stopOnFailure": false
+      }
+    },
+    {
+      "name": "qemu-arm64",
+      "inherits": "test-base",
+      "configurePreset": "qemu-arm64",
+      "displayName": "Test QEMU ARM64 Bare-Metal PIL",
+      "filter": {
+        "include": {
+          "name": "^qemu_smoke$"
+        }
+      }
+    },
+    {
+      "name": "cross-linux-aarch64",
+      "inherits": "test-base",
+      "configurePreset": "cross-linux-aarch64",
+      "displayName": "Test Cross Linux AArch64",
+      "filter": {
+        "include": {
+          "label": "^cross$"
+        }
+      }
+    },
+    {
+      "name": "qnx-aarch64",
+      "inherits": "test-base",
+      "configurePreset": "qnx-aarch64",
+      "displayName": "Test QNX 8.0 AArch64",
+      "filter": {
+        "include": {
+          "label": "^cross$"
+        }
+      }
+    },
+    {
+      "name": "qnx-aarch64-ci",
+      "inherits": "test-base",
+      "configurePreset": "qnx-aarch64-ci",
+      "displayName": "Test QNX 8.0 AArch64 (Freestanding CI)",
+      "filter": {
+        "include": {
+          "label": "^cross$"
+        }
+      }
     }
   ],
   "workflowPresets": [
     {
-      "name": "host-sim-debug",
-      "displayName": "Host Simulation Debug Workflow",
-      "description": "Configure, build, and test host simulation debug pipeline",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "host-sim-debug"
-        },
-        {
-          "type": "build",
-          "name": "host-sim-debug"
-        },
-        {
-          "type": "test",
-          "name": "host-sim-debug"
-        }
-      ]
-    },
-    {
-      "name": "host-sim-asan",
-      "displayName": "Host Simulation ASan Workflow",
-      "description": "Configure, build, and test host simulation ASan/UBSan pipeline",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "host-sim-asan"
-        },
-        {
-          "type": "build",
-          "name": "host-sim-asan"
-        },
-        {
-          "type": "test",
-          "name": "host-sim-asan"
-        }
-      ]
-    },
-    {
-      "name": "host-release",
-      "displayName": "Host Release Workflow",
-      "description": "Configure, build, and test optimized host release pipeline",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "host-release"
-        },
-        {
-          "type": "build",
-          "name": "host-release"
-        },
-        {
-          "type": "test",
-          "name": "host-release"
-        }
-      ]
-    },
-    {
-      "name": "qemu-arm64",
-      "displayName": "QEMU ARM64 Workflow",
-      "description": "Configure, build, and test bare-metal ARM64 QEMU emulation pipeline",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "qemu-arm64"
-        },
-        {
-          "type": "build",
-          "name": "qemu-arm64"
-        },
-        {
-          "type": "test",
-          "name": "qemu-arm64"
-        }
-      ]
-    },
-    {
       "name": "dev-debug",
       "displayName": "Developer Debug Workflow",
-      "description": "Configure, build, and test the Pixi dev-debug pipeline",
+      "description": "Configure, build, and test the Pixi dev-debug Host SIL pipeline",
       "steps": [
         {
           "type": "configure",
@@ -402,7 +361,7 @@
     },
     {
       "name": "ci-debug",
-      "displayName": "CI Debug Workflow",
+      "displayName": "CI Debug Workflow (ASan + UBSan)",
       "description": "Configure, build, and test the Pixi ci-debug ASan/UBSan pipeline",
       "steps": [
         {
@@ -422,7 +381,7 @@
     {
       "name": "dev-release",
       "displayName": "Developer Release Workflow",
-      "description": "Configure, build, and test the Pixi dev-release IPO + SBOM pipeline",
+      "description": "Configure, build, and test the Pixi dev-release IPO + CPS + SPDX 3.0.1 SBOM pipeline",
       "steps": [
         {
           "type": "configure",
@@ -454,6 +413,101 @@
         {
           "type": "test",
           "name": "ci-tsan"
+        }
+      ]
+    },
+    {
+      "name": "sysroot-release",
+      "displayName": "Air-Gapped Sysroot Release Workflow",
+      "description": "Configure and build the air-gapped sysroot-release pipeline",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "sysroot-release"
+        },
+        {
+          "type": "build",
+          "name": "sysroot-release"
+        },
+        {
+          "type": "test",
+          "name": "sysroot-release"
+        }
+      ]
+    },
+    {
+      "name": "qemu-arm64",
+      "displayName": "QEMU ARM64 Bare-Metal PIL Workflow",
+      "description": "Configure, build, and verify bare-metal ARM64 QEMU emulation pipeline",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "qemu-arm64"
+        },
+        {
+          "type": "build",
+          "name": "qemu-arm64"
+        },
+        {
+          "type": "test",
+          "name": "qemu-arm64"
+        }
+      ]
+    },
+    {
+      "name": "cross-linux-aarch64",
+      "displayName": "Cross Linux AArch64 Workflow",
+      "description": "Configure, cross-compile, and verify Linux aarch64 artifacts (ELF + QEMU when available)",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "cross-linux-aarch64"
+        },
+        {
+          "type": "build",
+          "name": "cross-linux-aarch64"
+        },
+        {
+          "type": "test",
+          "name": "cross-linux-aarch64"
+        }
+      ]
+    },
+    {
+      "name": "qnx-aarch64",
+      "displayName": "QNX 8.0 AArch64 Workflow",
+      "description": "Configure, cross-compile, and verify QNX Neutrino 8.0 aarch64le artifacts against $QNX_TARGET",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "qnx-aarch64"
+        },
+        {
+          "type": "build",
+          "name": "qnx-aarch64"
+        },
+        {
+          "type": "test",
+          "name": "qnx-aarch64"
+        }
+      ]
+    },
+    {
+      "name": "qnx-aarch64-ci",
+      "displayName": "QNX 8.0 AArch64 Freestanding CI Workflow",
+      "description": "Configure, cross-compile, and verify freestanding QNX 8.0 aarch64 ELF EM_AARCH64 static archives",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "qnx-aarch64-ci"
+        },
+        {
+          "type": "build",
+          "name": "qnx-aarch64-ci"
+        },
+        {
+          "type": "test",
+          "name": "qnx-aarch64-ci"
         }
       ]
     }

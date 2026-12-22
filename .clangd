@@ -1,9 +1,9 @@
 # =============================================================================
 # aegis-spark .clangd — Dual-Language ISO C23 & ISO C++23 LSP Configuration
-# Synchronized with aegis_spark_lib.gpr & CMake 4.5 CompilerWarnings.cmake
+# Synchronized with CMake 4.5+ dev-debug preset & CompilerWarnings.cmake
 # =============================================================================
 CompileFlags:
-  CompilationDatabase: build/host-sim-debug
+  CompilationDatabase: build/dev-debug
   Remove:
     - -xobjective-c++-header
     - -xobjective-c++
@@ -51,10 +51,13 @@ CompileFlags:
 
 ---
 If:
-  PathMatch: '.*\.cpp$'
+  PathMatch: '.*\.(cpp|hpp)$'
 CompileFlags:
   Add:
+    - -xc++
     - -std=c++23
+    - -fno-exceptions
+    - -fno-rtti
     - -Wall
     - -Wextra
     - -Wpedantic

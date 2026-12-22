@@ -9,7 +9,6 @@ add_library(project_sanitizers INTERFACE)
 option(ENABLE_SANITIZER_ADDRESS "Enable AddressSanitizer (ASan)" OFF)
 option(ENABLE_SANITIZER_UNDEFINED "Enable UndefinedBehaviorSanitizer (UBSan)" OFF)
 option(ENABLE_SANITIZER_THREAD "Enable ThreadSanitizer (TSan)" OFF)
-option(ENABLE_TSAN "Enable ThreadSanitizer (TSan)" OFF)
 option(ENABLE_SANITIZER_MEMORY "Enable MemorySanitizer (MSan, Clang + Linux only)" OFF)
 option(ENABLE_SANITIZER_LEAK "Enable LeakSanitizer (LSan)" OFF)
 
@@ -18,7 +17,7 @@ block(SCOPE_FOR VARIABLES POLICIES DIAGNOSTICS)
     include(CMakePushCheckState)
 
     set(_enable_tsan FALSE)
-    if(ENABLE_SANITIZER_THREAD OR ENABLE_TSAN)
+    if(ENABLE_SANITIZER_THREAD OR (DEFINED ENABLE_TSAN AND ENABLE_TSAN))
         set(_enable_tsan TRUE)
     endif()
 

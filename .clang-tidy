@@ -13,6 +13,7 @@ Checks: "-*,
   bugprone-casting-through-void,
   bugprone-chained-comparison,
   bugprone-command-processor,
+  bugprone-dangling-handle,
   bugprone-easily-swappable-parameters,
   bugprone-float-loop-counter,
   bugprone-implicit-widening-of-multiplication-result,
@@ -53,11 +54,14 @@ Checks: "-*,
   bugprone-tagged-union-member-count,
   bugprone-terminating-continue,
   bugprone-too-small-loop-variable,
+  bugprone-unchecked-optional-access,
   bugprone-unchecked-string-to-number-conversion,
   bugprone-undefined-memory-manipulation,
   bugprone-unhandled-code-paths,
   bugprone-unsafe-functions,
+  bugprone-unused-raii,
   bugprone-unused-return-value,
+  bugprone-use-after-move,
   cert-arr39-c,
   cert-con36-c,
   cert-dcl03-c,
@@ -108,6 +112,9 @@ Checks: "-*,
   cppcoreguidelines-avoid-non-const-global-variables,
   cppcoreguidelines-init-variables,
   cppcoreguidelines-no-malloc,
+  cppcoreguidelines-pro-type-const-cast,
+  google-build-using-namespace,
+  google-global-names-in-headers,
   linuxkernel-must-check-errs,
   misc-confusable-identifiers,
   misc-const-correctness,
@@ -125,6 +132,10 @@ Checks: "-*,
   misc-use-internal-linkage,
   performance-enum-size,
   performance-no-int-to-ptr,
+  performance-noexcept-destructor,
+  performance-noexcept-move-constructor,
+  performance-noexcept-swap,
+  performance-trivially-destructible,
   performance-type-promotion-in-math-fn,
   readability-avoid-const-params-in-decls,
   readability-avoid-nested-conditional-operator,
@@ -154,7 +165,6 @@ Checks: "-*,
   readability-simplify-boolean-expr,
   readability-simplify-subscript-expr,
   readability-suspicious-call-argument,
-  readability-uppercase-literal-suffix,
   readability-use-concise-preprocessor-directives"
 CheckOptions:
   - key: 'bugprone-assert-side-effect.AssertMacros'
@@ -165,21 +175,53 @@ CheckOptions:
     value: 8
   - key: 'readability-function-cognitive-complexity.Threshold'
     value: 25
+  - key: 'readability-identifier-naming.ClassCase'
+    value: 'CamelCase'
+  - key: 'readability-identifier-naming.ClassConstantCase'
+    value: 'CamelCase'
+  - key: 'readability-identifier-naming.ClassConstantPrefix'
+    value: 'k'
   - key: 'readability-identifier-naming.FunctionCase'
     value: 'lower_case'
+  - key: 'readability-identifier-naming.FunctionIgnoredRegexp'
+    value: '^[A-Z][a-zA-Z0-9]*$'
+  - key: 'readability-identifier-naming.MethodCase'
+    value: 'CamelCase'
+  - key: 'readability-identifier-naming.NamespaceCase'
+    value: 'lower_case'
+  - key: 'readability-identifier-naming.PrivateMemberCase'
+    value: 'lower_case'
+  - key: 'readability-identifier-naming.PrivateMemberSuffix'
+    value: '_'
   - key: 'readability-identifier-naming.VariableCase'
     value: 'lower_case'
   - key: 'readability-identifier-naming.StructCase'
     value: 'lower_case'
+  - key: 'readability-identifier-naming.StructIgnoredRegexp'
+    value: '^[A-Z][a-zA-Z0-9]*$'
   - key: 'readability-identifier-naming.EnumCase'
     value: 'lower_case'
+  - key: 'readability-identifier-naming.ScopedEnumCase'
+    value: 'CamelCase'
   - key: 'readability-identifier-naming.EnumConstantCase'
     value: 'UPPER_CASE'
+  - key: 'readability-identifier-naming.ScopedEnumConstantCase'
+    value: 'CamelCase'
+  - key: 'readability-identifier-naming.ScopedEnumConstantPrefix'
+    value: 'k'
   - key: 'readability-identifier-naming.MacroDefinitionCase'
     value: 'UPPER_CASE'
   - key: 'readability-identifier-naming.GlobalConstantCase'
     value: 'UPPER_CASE'
+  - key: 'readability-identifier-naming.GlobalConstantIgnoredRegexp'
+    value: '^k[A-Z][a-zA-Z0-9]*$'
   - key: 'readability-identifier-naming.StaticConstantCase'
     value: 'UPPER_CASE'
+  - key: 'readability-identifier-naming.StaticConstantIgnoredRegexp'
+    value: '^k[A-Z][a-zA-Z0-9]*$'
+  - key: 'readability-identifier-naming.TypeAliasCase'
+    value: 'CamelCase'
+  - key: 'readability-identifier-naming.TypeAliasIgnoredRegexp'
+    value: '^[a-z][a-z0-9_]*$'
   - key: 'readability-identifier-naming.TypedefCase'
     value: 'lower_case'

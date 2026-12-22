@@ -1,14 +1,12 @@
 #pragma once
 
-#include <stdint.h>
-
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-// Semihosting and PSCI clean shutdown interface for QEMU bare metal
+// Semihosting and PSCI clean shutdown interface for QEMU bare-metal PIL
 [[noreturn]] void qemu_exit(int status);
 
 #ifdef __cplusplus
-}
+}  // extern "C"
 #endif

@@ -1,24 +1,22 @@
 [workspace]
 name = "aegis-spark"
 version = "0.1.0"
-description = "Formally verified SPARK Ada 2022 and ISO C23 robotics safety kernel (NVIDIA Halos pattern)"
+description = "Formally verified SPARK Ada 2022, ISO C23 & C++23 robotics safety kernel (NVIDIA Halos pattern)"
 authors = ["Jamie LaPointe <jamielapointe@google.com>"]
 channels = ["conda-forge"]
 platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
 requires-pixi = ">=0.84.2"
 
 [activation.env]
-CC = "$CONDA_PREFIX/bin/clang"
-CXX = "$CONDA_PREFIX/bin/clang++"
 CCACHE_DIR = "$PIXI_PROJECT_ROOT/.cache/ccache"
 LLVM_COV = "$CONDA_PREFIX/bin/llvm-cov"
 LLVM_PROFDATA = "$CONDA_PREFIX/bin/llvm-profdata"
-PYTHONPATH = "$PIXI_PROJECT_ROOT:$PIXI_PROJECT_ROOT/simulation"
 
 [dependencies]
 python = ">=3.15.2,<3.16"
 actionlint = ">=1.7.12"
 basedpyright = ">=1.40.2"
+benchmark = ">=1.10.0"
 ccache = ">=4.14.4"
 clang = ">=23.1.6"
 clang-tools = ">=23.1.6"
@@ -75,6 +73,8 @@ cmake-format-check = "pixi run -e cmake-fmt gersemi --check CMakeLists.txt cmake
 clang-format = "python scripts/ci/run_clang_format.py"
 clang-format-check = "python scripts/ci/run_clang_format.py --check"
 clang-tidy = "export PATH=\"$PATH:$HOME/.local/bin\" && python scripts/ci/run_clang_tidy.py"
+ada-format = "bash -c 'set -euo pipefail; export PATH=\"$PATH:$HOME/.local/bin\"; alr --non-interactive build --stop-after=post-fetch; for mode in host_sim qemu_virt igx_thor qnx_aarch64; do alr --non-interactive exec -- gnatformat -P aegis_spark_lib.gpr -XAEGIS_TARGET_MODE=\"$mode\" --no-subprojects; done; alr --non-interactive exec -- gnatformat -P aegis_spark.gpr --no-subprojects; for tmode in host_sim qnx_aarch64; do alr --non-interactive exec -- gnatformat -P tests/aunit/aegis_spark_tests.gpr -XAEGIS_TARGET_MODE=\"$tmode\" --no-subprojects; done; alr --non-interactive exec -- gnatformat -P target/qemu-virt-aarch64/aegis_spark_qemu.gpr --no-subprojects'"
+ada-format-check = "bash -c 'set -euo pipefail; export PATH=\"$PATH:$HOME/.local/bin\"; alr --non-interactive build --stop-after=post-fetch; for mode in host_sim qemu_virt igx_thor qnx_aarch64; do alr --non-interactive exec -- gnatformat -P aegis_spark_lib.gpr -XAEGIS_TARGET_MODE=\"$mode\" --no-subprojects --check; done; alr --non-interactive exec -- gnatformat -P aegis_spark.gpr --no-subprojects --check; for tmode in host_sim qnx_aarch64; do alr --non-interactive exec -- gnatformat -P tests/aunit/aegis_spark_tests.gpr -XAEGIS_TARGET_MODE=\"$tmode\" --no-subprojects --check; done; alr --non-interactive exec -- gnatformat -P target/qemu-virt-aarch64/aegis_spark_qemu.gpr --no-subprojects --check'"
 lint = "ruff check ."
 lint-fix = "ruff check --fix --exit-non-zero-on-fix ."
 typecheck = "basedpyright && ty check"
@@ -90,27 +90,31 @@ pre-commit = "bash -c 'if [ $# -eq 0 ]; then exec prek run --all-files --show-di
 # --- SPARK Ada 2022 & Bare-Metal Build / Proof ---
 build = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation"
 build-release = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --release"
-build-qemu = "export PATH=\"$PATH:$HOME/.local/bin\" && cd target/qemu-virt-aarch64 && alr --non-interactive exec -- gprbuild -P rts/rts.gpr && alr --non-interactive build"
-prove = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation && alr --non-interactive gnatprove --level=2 -j0"
-prove-ci = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation && alr --non-interactive gnatprove --level=4 --prover=cvc5,z3,altergo --warnings=error --report=all -j0"
+build-qemu = "export PATH=\"$PATH:$HOME/.local/bin\" && cd target/qemu-virt-aarch64 && alr --non-interactive build --stop-after=post-fetch && alr --non-interactive exec -- gprbuild -P rts/rts.gpr && alr --non-interactive build"
+prove = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation && alr --non-interactive gnatprove --level=3 --timeout=30 --prover=cvc5,z3,altergo --checks-as-errors=on --proof-warnings=on --warnings=error --report=all -j0"
+prove-ci = "bash -c 'set -euo pipefail; export PATH=\"$PATH:$HOME/.local/bin\"; alr --non-interactive build --validation; alr --non-interactive exec -- gnatprove -P aegis_spark_lib.gpr -XAEGIS_TARGET_MODE=host_sim --level=4 --prover=cvc5,z3,altergo --checks-as-errors=on --proof-warnings=on --warnings=error --report=all -j0; for mode in qemu_virt igx_thor; do alr --non-interactive exec -- gnatprove -P aegis_spark_lib.gpr -XAEGIS_TARGET_MODE=\"$mode\" -u aegis-hal-registers.ads uart0_mmio.adb --level=4 --prover=cvc5,z3,altergo --checks-as-errors=on --proof-warnings=on --warnings=error --report=all -j0; done; alr --non-interactive exec -- gnatprove -P aegis_spark_lib.gpr -XAEGIS_TARGET_MODE=qnx_aarch64 -u aegis-hal-registers.adb uart0_mmio.adb --level=4 --prover=cvc5,z3,altergo --checks-as-errors=on --proof-warnings=on --warnings=error --report=all -j0; alr --non-interactive exec -- gnatprove -P aegis_spark.gpr --no-subprojects --level=4 --prover=cvc5,z3,altergo --checks-as-errors=on --proof-warnings=on --warnings=error --report=all -j0; ELF_GCC=\"$(command -v aarch64-elf-gcc || find \"${XDG_DATA_HOME:-$HOME/.local/share}/alire\" \"${XDG_CONFIG_HOME:-$HOME/.config}/alire\" -name aarch64-elf-gcc -print -quit 2>/dev/null || true)\"; if [ -n \"$ELF_GCC\" ] && [ -x \"$ELF_GCC\" ]; then PATH=\"$(dirname \"$ELF_GCC\"):$PATH\" alr --non-interactive exec -- gnatprove -P target/qemu-virt-aarch64/aegis_spark_qemu.gpr -XAEGIS_BUILD_ROOT=\"$PWD/build/prove-qemu\" -u aegis_spark_qemu.adb --level=4 --prover=cvc5,z3,altergo --checks-as-errors=on --proof-warnings=on --warnings=error --report=all -j0; fi'"
 clean = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive clean && alr --non-interactive gnatprove --clean"
 
-# --- CMake 4.5+ Presets & Sanitizer Workflows ---
-cmake-configure = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --preset host-sim-debug"
-cmake-build = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --build --preset host-sim-debug"
-cmake-test = "export PATH=\"$PATH:$HOME/.local/bin\" && ctest --preset host-sim-debug"
-cmake-workflow = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --workflow --preset host-sim-debug"
+# --- CMake 4.5+ Presets, Cross-Compilation & Packaging ---
+cmake-configure = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --preset dev-debug"
+cmake-build = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --build --preset dev-debug"
+cmake-test = "export PATH=\"$PATH:$HOME/.local/bin\" && ctest --preset dev-debug"
+cmake-workflow = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --workflow --preset dev-debug"
+check-cross-linux-aarch64 = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --workflow --preset cross-linux-aarch64"
+check-cross-qnx = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --workflow --preset qnx-aarch64-ci"
+check-wheel = "python -c 'import pathlib, shutil, subprocess, sys, tempfile, zipfile; d = tempfile.mkdtemp(prefix=\"aegis_wheel_\"); subprocess.run([\"uv\", \"build\", \"--wheel\", \"--no-sources\", \"--out-dir\", d], check=True); whls = list(pathlib.Path(d).glob(\"aegis_spark-*.whl\")); assert len(whls) == 1, whls; names = zipfile.ZipFile(whls[0]).namelist(); assert \"aegis_spark/__init__.py\" in names and \"aegis_spark/py.typed\" in names and \"aegis_spark/ffi.py\" in names, names; shutil.rmtree(d); sys.stdout.write(f\"[OK] Verified wheel {whls[0].name}\\n\")'"
 
 # --- Verification Suites & Simulation Demo ---
 test-ada = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive build --validation && ./bin/aegis_spark"
-test-aunit = "export PATH=\"$PATH:$HOME/.local/bin\" && alr --non-interactive exec -- gprbuild -P tests/aunit/aegis_spark_tests.gpr -XAEGIS_TARGET_MODE=host_sim && ./bin/aunit_runner"
-test-gtest = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --build --preset host-sim-debug --target aegis_spark_gtest && ctest --preset host-sim-debug -E '^(host_demo_verification|spark_formal_proof|aunit_test_suite|python_test_suite|qemu_smoke)$' --output-on-failure"
-test-gtest-asan = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --workflow --preset host-sim-asan"
+test-aunit = "bash -c 'set -euo pipefail; export PATH=\"$PATH:$HOME/.local/bin\"; alr --non-interactive build --stop-after=post-fetch; alr --non-interactive exec -- gprbuild -P tests/aunit/aegis_spark_tests.gpr -XAEGIS_BUILD_ROOT=\"$PWD/build/aunit\" -XAEGIS_TARGET_MODE=host_sim; ./build/aunit/bin/aunit_runner'"
+test-aunit-asan = "bash -c 'set -euo pipefail; export PATH=\"$PATH:$HOME/.local/bin\"; if [ \"$(uname -s)\" = \"Linux\" ]; then export ASAN_OPTIONS=\"detect_leaks=1:fast_unwind_on_malloc=0:halt_on_error=1\"; export LSAN_OPTIONS=\"suppressions=$PWD/tests/aunit/lsan_aunit.supp:print_suppressions=0\"; else export ASAN_OPTIONS=\"detect_leaks=0:halt_on_error=1\"; fi; alr --non-interactive build --stop-after=post-fetch; alr --non-interactive exec -- gprbuild -P tests/aunit/aegis_spark_tests.gpr -XAEGIS_BUILD_ROOT=\"$PWD/build/aunit-asan\" -XAEGIS_TARGET_MODE=host_sim -XSANITIZER_MODE=asan_ubsan; ./build/aunit-asan/bin/aunit_runner; alr --non-interactive exec -- gprbuild -P tests/aunit/aegis_spark_tests.gpr -XAEGIS_BUILD_ROOT=\"$PWD/build/aunit-qnx-asan\" -XAEGIS_TARGET_MODE=qnx_aarch64 -XSANITIZER_MODE=asan_ubsan; ./build/aunit-qnx-asan/bin/aunit_runner'"
+test-gtest = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --preset dev-debug && cmake --build --preset dev-debug --target aegis_spark_gtest && ctest --preset dev-debug -L '^gtest$' --output-on-failure"
+test-gtest-asan = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --workflow --preset ci-debug"
 test-tsan = "export PATH=\"$PATH:$HOME/.local/bin\" && cmake --workflow --preset ci-tsan"
 test-python = "pytest tests/python -v --cov --cov-report=term-missing"
 test-hypothesis = "pytest tests/python/test_hypothesis_fuzz.py -v"
 test-qemu = "export PATH=\"$PATH:$HOME/.local/bin\" && python scripts/ci/run_qemu_smoke.py"
-demo-agent = "python -m simulation.agent_planner_demo"
+demo-agent = "python -m aegis_spark.planner"
 spark-practice = "python -m scripts.tools.spark_practice"
 split-pdf = "python -m scripts.tools.pdf_notebook_splitter"
 
@@ -124,10 +128,10 @@ depends-on = [
 [tasks.ci]
 depends-on = [
   "check-hygiene",
-  "verify-spark",
   "format-toml-check",
   "cmake-format-check",
   "clang-format-check",
+  "ada-format-check",
   "format-check",
   "lint",
   "typecheck",
@@ -136,10 +140,15 @@ depends-on = [
   "workflow-check",
   "clang-tidy",
   "prove-ci",
+  "verify-spark",
   "verify-stack",
   "cmake-workflow",
   "test-gtest-asan",
+  "test-aunit-asan",
   "test-tsan",
+  "check-cross-linux-aarch64",
+  "check-cross-qnx",
+  "check-wheel",
   "test-python",
   "test-qemu",
 ]

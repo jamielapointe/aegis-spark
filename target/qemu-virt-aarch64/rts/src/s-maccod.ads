@@ -34,7 +34,7 @@
 --  for full details.
 
 package System.Machine_Code
-  with SPARK_Mode => Off
+  with SPARK_Mode => Off --  GNAT bare-metal ZFP inline assembly intrinsic package
 is
    pragma No_Elaboration_Code_All;
    pragma Pure;

@@ -11,7 +11,6 @@ authors = [
 ]
 dependencies = [
   "google-antigravity>=0.1.24",
-  "pypdf>=7.3.1",
   "rich>=15.0.0",
 ]
 
@@ -20,16 +19,19 @@ Homepage = "https://github.com/jamielapointe/aegis-spark"
 Issues = "https://github.com/jamielapointe/aegis-spark/issues"
 Repository = "https://github.com/jamielapointe/aegis-spark"
 
+[project.scripts]
+aegis-planner-demo = "aegis_spark.planner.__main__:main"
+
 [dependency-groups]
 dev = [
   "prek>=0.6.0",
   { include-group = "lint" },
   { include-group = "security" },
   { include-group = "test" },
+  { include-group = "tools" },
   { include-group = "typecheck" },
 ]
 lint = [
-  "gersemi>=0.29.2",
   "ruff>=0.17.7",
   "rumdl>=0.3.10",
   "tombi>=1.12.0",
@@ -46,6 +48,9 @@ test = [
   "pytest-cov>=7.1.0",
   "pytest-randomly>=5.1.0",
 ]
+tools = [
+  "pypdf>=7.3.1",
+]
 typecheck = [
   "basedpyright>=1.40.2",
   "ty>=1.0.0",
@@ -57,13 +62,13 @@ build-backend = "uv_build"
 
 [tool.basedpyright]
 include = [
-  "simulation",
+  ".agents/plugins",
+  "python/src",
   "scripts",
   "tests/python",
 ]
 extraPaths = [
-  ".",
-  "simulation",
+  "python/src",
 ]
 pythonVersion = "3.15"
 venvPath = ".pixi/envs"
@@ -76,19 +81,23 @@ reportUnusedCallResult = false
 [[tool.basedpyright.executionEnvironments]]
 root = "tests/python"
 extraPaths = [
+  "python/src",
   ".",
-  "simulation",
 ]
 reportPrivateUsage = false
 
 [tool.coverage.run]
 branch = true
+disable_warnings = [
+  "module-not-imported",
+  "no-data-collected",
+]
 omit = [
   "*/.agents/*",
   "*/tests/*",
 ]
 source = [
-  "simulation",
+  "aegis_spark",
   "scripts",
 ]
 
@@ -102,31 +111,30 @@ exclude_also = [
 show_missing = true
 
 [tool.deptry]
-extend_exclude = [
-  "\\.agents",
-  "\\.cache",
-  "\\.pixi",
+exclude = [
+  ".agents",
+  ".cache",
+  ".pixi",
   "alire",
   "alire_install",
+  "benchmarks",
   "bin",
   "build",
   "config",
   "dist",
+  "include",
   "lib",
   "obj",
+  "scripts",
   "src",
   "target",
-  "tests/(aunit|gtest)",
+  "tests",
 ]
 known_first_party = [
-  "agent_planner_demo",
-  "scripts",
-  "simulation",
-  "tests",
+  "aegis_spark",
 ]
 
 [tool.deptry.package_module_name_map]
-gersemi = ["gersemi"]
 google-antigravity = "google"
 prek = ["prek"]
 ruff = ["ruff"]
@@ -134,16 +142,12 @@ rumdl = ["rumdl"]
 tombi = ["tombi"]
 zizmor = ["zizmor"]
 
-[tool.deptry.per_rule_ignores]
-DEP004 = [
-  "hypothesis",
-  "pytest",
-]
-
 [tool.pytest]
 addopts = [
   "--import-mode=importlib",
   "-ra",
+  "--cov=aegis_spark",
+  "--cov-branch",
 ]
 filterwarnings = [
   "error",
@@ -162,8 +166,6 @@ python_files = [
 ]
 pythonpath = [
   ".",
-  "scripts",
-  "simulation",
 ]
 strict = true
 testpaths = [
@@ -173,7 +175,10 @@ testpaths = [
 [tool.ruff]
 exclude = [
   ".agent",
-  ".agents",
+  ".agents/scratch",
+  ".agents/swarm",
+  ".agents/teamwork",
+  ".agents/tmp",
   ".antigravity",
   ".benchmarks",
   ".cache",
@@ -189,18 +194,20 @@ exclude = [
   ".windsurf",
   "alire",
   "alire_install",
+  "benchmarks",
   "bin",
   "build",
   "config",
   "dist",
+  "include",
   "lib",
   "obj",
 ]
 line-length = 88
 preview = true
 src = [
+  "python/src",
   ".",
-  "simulation",
 ]
 target-version = "py315"
 
@@ -252,6 +259,10 @@ ban-relative-imports = "all"
 lines-after-imports = 2
 
 [tool.ruff.lint.per-file-ignores]
+".agents/plugins/**/workflows/*.py" = [
+  "await-outside-async",
+  "yield-outside-function",
+]
 "scripts/**" = [
   "start-process-with-partial-path",
   "subprocess-without-shell-equals-true",
@@ -334,18 +345,24 @@ allowed-elements = [
 
 [tool.ty.environment]
 python-version = "3.15"
-extra-paths = [
+root = [
+  "python/src",
   ".",
-  "simulation",
 ]
 
 [tool.ty.src]
 include = [
-  "simulation",
+  ".agents/plugins",
+  "python/src",
   "scripts",
   "tests/python",
 ]
+# Antigravity run_workflow scripts execute under ast.PyCF_ALLOW_TOP_LEVEL_AWAIT;
+# verified in strict mode by basedpyright and ruff.
+exclude = [
+  ".agents/plugins/**/workflows/*.py",
+]
 
 [tool.uv.build-backend]
-module-root = "simulation"
-module-name = "agent_planner_demo"
+module-root = "python/src"
+module-name = "aegis_spark"

@@ -12,36 +12,44 @@ MEMORY
     RAM (rwx) : ORIGIN = 0x40080000, LENGTH = 128M
 }
 
+PHDRS
+{
+    text   PT_LOAD FLAGS(5); /* PF_R | PF_X (0x4 | 0x1 = 0x5) */
+    rodata PT_LOAD FLAGS(4); /* PF_R        (0x4)             */
+    data   PT_LOAD FLAGS(6); /* PF_R | PF_W (0x4 | 0x2 = 0x6) */
+}
+
 SECTIONS
 {
     .text.boot : {
         KEEP(*(.text.boot))
-    } > RAM
+    } > RAM :text
 
     .text : ALIGN(8) {
         *(.text .text.*)
-    } > RAM
+    } > RAM :text
 
-    .rodata : ALIGN(8) {
+    .rodata : ALIGN(4096) {
         *(.rodata .rodata.*)
-    } > RAM
+    } > RAM :rodata
 
-    .data : ALIGN(8) {
+    .data : ALIGN(4096) {
         *(.data .data.*)
-    } > RAM
+    } > RAM :data
 
     .bss (NOLOAD) : ALIGN(16) {
         __bss_start = .;
         *(.bss .bss.*)
         *(COMMON)
+        . = ALIGN(8);
         __bss_end = .;
-    } > RAM
+    } > RAM :data
 
     .stack (NOLOAD) : ALIGN(16) {
         . += 0x10000; /* 64 KB kernel stack */
         _stack_top = .;
         __stack_top = .;
-    } > RAM
+    } > RAM :data
 
     /DISCARD/ : {
         *(.eh_frame)

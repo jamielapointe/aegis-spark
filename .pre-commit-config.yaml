@@ -1,8 +1,8 @@
 # =============================================================================
 # aegis-spark .pre-commit-config.yaml
 #
-# Hooks either come from SHA-pinned upstream repos or call `pixi run ...` so
-# that every tool version is governed by pixi.lock (executed locally via `prek`).
+# Hooks either come from 40-char SHA-pinned upstream repos or invoke read-only
+# `pixi run ...` checks so tool versions stay locked to pixi.lock (via `prek`).
 # =============================================================================
 default_install_hook_types: [pre-commit]
 default_stages: [pre-commit]
@@ -39,26 +39,15 @@ repos:
         args: ['--branch', 'main', '--branch', 'master']
 
   # ---------------------------------------------------------------------------
-  # 2. ISO C23 & C++23 Formatting (Google Style Guide, clang-format v23.1.5)
-  # ---------------------------------------------------------------------------
-  - repo: https://github.com/pre-commit/mirrors-clang-format
-    rev: ce4bd7270237e95464b37d808b942f02785192c4 # frozen: v23.1.5
-    hooks:
-      - id: clang-format
-        types_or: [c, c++]
-
-  # ---------------------------------------------------------------------------
-  # 3. Markdown Formatting & Linting (rumdl v0.3.10)
+  # 2. Markdown Read-Only Linting (rumdl v0.3.10)
   # ---------------------------------------------------------------------------
   - repo: https://github.com/rvben/rumdl-pre-commit
     rev: bbae6c7d03f733058116f922c835a7fd500ce30a # frozen: v0.3.10
     hooks:
       - id: rumdl-check
-        args: [--fix]
-      - id: rumdl-fmt
 
   # ---------------------------------------------------------------------------
-  # 4. Renovate Config Validation (renovatebot 45.10.0)
+  # 3. Renovate Config Validation (renovatebot 45.10.0)
   # ---------------------------------------------------------------------------
   - repo: https://github.com/renovatebot/pre-commit-hooks
     rev: 1e7dd6d5b9a97d2f84eff5ca66a73b6722ecfda2 # frozen: 45.10.0
@@ -67,7 +56,7 @@ repos:
         files: '^renovate\.jsonc?$'
 
   # ---------------------------------------------------------------------------
-  # 5. Secret Scanning (gitleaks v8.30.1)
+  # 4. Secret Scanning (gitleaks v8.30.1)
   # ---------------------------------------------------------------------------
   - repo: https://github.com/gitleaks/gitleaks
     rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
@@ -76,7 +65,7 @@ repos:
         args: ['--config=.gitleaks.toml']
 
   # ---------------------------------------------------------------------------
-  # 6. Local Pixi Tasks (TOML, CMake, Python QA, C23/C++23 Tidy, SPARK, CI)
+  # 5. Local Pixi Read-Only Checks (TOML, CMake, C/C++, Ada, Python, SPARK, CI)
   # ---------------------------------------------------------------------------
   - repo: local
     hooks:
@@ -94,16 +83,31 @@ repos:
         files: '(^|/)CMakeLists\.txt$|\.cmake$|^\.gersemirc$'
         pass_filenames: false
 
+      - id: clang-format-check
+        name: Check ISO C23 & C++23 formatting (pixi clang-format)
+        entry: pixi run clang-format-check
+        language: system
+        files: '^(include|src|target/qemu-virt-aarch64/src|tests/gtest|benchmarks)/.*\.(c|h|cpp|hpp)$|^\.clang-format$'
+        pass_filenames: false
+
+      - id: ada-format-check
+        name: Check SPARK Ada 2022 formatting (gnatformat)
+        entry: pixi run ada-format-check
+        language: system
+        files: '^((src|tests/aunit/src|target/qemu-virt-aarch64/src)/.*\.(ads|adb)|.*\.gpr)$'
+        pass_filenames: false
+        require_serial: true
+
       - id: ruff-check
         name: ruff check (pixi)
-        entry: pixi run ruff check --fix --exit-non-zero-on-fix
+        entry: pixi run ruff check
         language: system
         types_or: [python, pyi]
         require_serial: true
 
       - id: ruff-format
-        name: ruff format (pixi)
-        entry: pixi run ruff format
+        name: ruff format --check (pixi)
+        entry: pixi run ruff format --check
         language: system
         types_or: [python, pyi]
         require_serial: true
@@ -133,23 +137,23 @@ repos:
         name: clang-tidy C23 & C++23 static analysis (pixi)
         entry: pixi run clang-tidy
         language: system
-        files: '^(src/.*\.[ch]|tests/gtest/.*\.cpp|\.clang-tidy|tests/gtest/\.clang-tidy|\.clangd|aegis_spark.*\.gpr|CMakeLists\.txt|CMakePresets\.json)$'
-        pass_filenames: false
-        require_serial: true
-
-      - id: verify-spark-contracts
-        name: Verify SPARK Ada 2022 Contracts & Hygiene
-        entry: pixi run verify-spark
-        language: system
-        files: '^src/.*\.(ads|adb)$|^aegis_spark.*\.gpr$|^gnat\.adc$'
+        files: '^(include/.*\.(h|hpp)|src/.*\.[ch]|tests/gtest/.*\.(cpp|hpp)|benchmarks/.*\.(cpp|hpp)|\.clang-tidy|tests/gtest/\.clang-tidy|\.clangd|aegis_spark.*\.gpr|CMakeLists\.txt|CMakePresets\.json|cmake/.*\.cmake)$'
         pass_filenames: false
         require_serial: true
 
       - id: alire-spark-build-and-prove
-        name: Alire SPARK Ada 2022 Validation Build & Gold Proof
-        entry: bash -c 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; alr --non-interactive build --validation && alr --non-interactive gnatprove --level=2 -j0'
+        name: Alire SPARK Ada 2022 Validation Build & Proof
+        entry: pixi run prove
         language: system
-        files: '^src/.*\.(ads|adb|c|h)$|^aegis_spark.*\.gpr$|^gnat\.adc$|^alire\.toml$'
+        files: '^((src|target/qemu-virt-aarch64/src)/.*\.(ads|adb|c|h)|include/.*\.h|(aegis_spark.*|target/qemu-virt-aarch64/aegis_spark_qemu)\.gpr|gnat\.adc|(target/qemu-virt-aarch64/)?alire\.toml)$'
+        pass_filenames: false
+        require_serial: true
+
+      - id: verify-spark-contracts
+        name: Verify SPARK Ada 2022 Contracts, SARIF & Ghost Stripping
+        entry: pixi run verify-spark
+        language: system
+        files: '^((src|tests/aunit/src|target/qemu-virt-aarch64/src)/.*\.(ads|adb)|.*\.(gpr|adc)|scripts/ci/verify_spark_contracts\.py)$'
         pass_filenames: false
         require_serial: true
 

@@ -1,15 +1,41 @@
-with "config/aegis_spark_config.gpr";
-
 project Aegis_Spark_Lib is
 
-   type Target_Mode_Type is ("host_sim", "qemu_virt", "igx_thor");
+   type Build_Profile_Kind is ("release", "validation", "development");
+   Build_Profile : Build_Profile_Kind :=
+     external ("AEGIS_SPARK_BUILD_PROFILE", "validation");
+
+   type Target_Mode_Type is ("host_sim", "qemu_virt", "igx_thor", "qnx_aarch64");
    Aegis_Target_Mode : Target_Mode_Type := external ("AEGIS_TARGET_MODE", "host_sim");
 
-   for Languages use ("Ada", "C");
-   for Source_Dirs use ("src/", "src/hal/" & Aegis_Target_Mode, "config/");
+   type Sanitizer_Mode_Kind is ("none", "asan_ubsan", "tsan", "coverage");
+   Sanitizer_Mode : Sanitizer_Mode_Kind := external ("SANITIZER_MODE", "none");
+
+   type Pic_Mode_Type is ("true", "false");
+   Pic_Mode : Pic_Mode_Type := external ("AEGIS_PIC", "true");
+
+   Build_Root  := external ("AEGIS_BUILD_ROOT", Project'Project_Dir);
+   Ada_Target  := external ("AEGIS_ADA_TARGET", "");
+   Ada_Runtime := external ("AEGIS_ADA_RTS", "");
+
+   case Ada_Target is
+      when "" =>
+         null;
+      when others =>
+         for Target use Ada_Target;
+   end case;
+
+   case Ada_Runtime is
+      when "" =>
+         null;
+      when others =>
+         for Runtime ("Ada") use Ada_Runtime;
+   end case;
+
+   for Languages use ("Ada");
+   for Source_Dirs use ("src/", "src/hal/" & Aegis_Target_Mode);
 
    case Aegis_Target_Mode is
-      when "host_sim" =>
+      when "host_sim" | "qnx_aarch64" =>
          for Source_Files use
            ("halos_safety_gate.ads",
             "halos_safety_gate.adb",
@@ -23,8 +49,6 @@ project Aegis_Spark_Lib is
             "halos_mailbox.adb",
             "halos_logger.ads",
             "halos_logger.adb",
-            "halos_c_logger.h",
-            "halos_c_logger.c",
             "aegis.ads",
             "aegis-hal.ads",
             "aegis-hal-registers.ads",
@@ -45,8 +69,6 @@ project Aegis_Spark_Lib is
             "halos_mailbox.adb",
             "halos_logger.ads",
             "halos_logger.adb",
-            "halos_c_logger.h",
-            "halos_c_logger.c",
             "aegis.ads",
             "aegis-hal.ads",
             "aegis-hal-registers.ads",
@@ -54,13 +76,22 @@ project Aegis_Spark_Lib is
             "uart0_mmio.adb");
    end case;
 
-   for Object_Dir use "obj/" & Aegis_Spark_Config.Build_Profile & "/lib";
+   for Object_Dir use
+     Build_Root
+     & "/obj/"
+     & Build_Profile
+     & "/"
+     & Aegis_Target_Mode
+     & "/"
+     & Sanitizer_Mode
+     & "/lib";
    for Create_Missing_Dirs use "True";
 
    for Library_Name use "aegis_spark";
    for Library_Kind use "static";
-   for Library_Dir use "lib";
-   for Library_Ali_Dir use "lib";
+   for Library_Dir use Build_Root & "/lib";
+   for Library_Ali_Dir use Build_Root & "/lib";
+   for Library_Standalone use "standard";
    for Library_Interface use
      ("Halos_Safety_Gate",
       "Halos_Watchdog",
@@ -72,61 +103,83 @@ project Aegis_Spark_Lib is
       "Aegis",
       "Aegis.HAL",
       "Aegis.HAL.Registers");
-   for Library_Auto_Init use "True";
+
+   case Ada_Target is
+      when "" =>
+         for Library_Auto_Init use "True";
+      when others =>
+         for Library_Auto_Init use "False";
+   end case;
+
+   Profile_Switches := ();
+   case Build_Profile is
+      when "release" | "validation" =>
+         Profile_Switches := ("-O3", "-gnatn", "-g");
+      when "development" =>
+         Profile_Switches := ("-Og", "-g");
+   end case;
+
+   Pic_Switches := ();
+   case Pic_Mode is
+      when "true" =>
+         Pic_Switches := ("-fPIC");
+      when "false" =>
+         Pic_Switches := ();
+   end case;
+
+   Target_Switches := ();
+   case Ada_Target is
+      when "" =>
+         Target_Switches := ();
+      when others =>
+         Target_Switches := ("-fno-unwind-tables");
+   end case;
+
+   Sanitizer_Switches := ();
+   case Sanitizer_Mode is
+      when "none" =>
+         Sanitizer_Switches := ();
+      when "asan_ubsan" =>
+         Sanitizer_Switches :=
+           ("-fsanitize=address,undefined",
+            "-fno-omit-frame-pointer",
+            "-fno-optimize-sibling-calls");
+      when "tsan" =>
+         Sanitizer_Switches := ("-fsanitize=thread", "-fno-omit-frame-pointer");
+      when "coverage" =>
+         Sanitizer_Switches := ("--coverage");
+   end case;
 
    package Compiler is
+      for Local_Configuration_Pragmas use Aegis_Spark_Lib'Project_Dir & "gnat.adc";
       for Default_Switches ("Ada") use
-        Aegis_Spark_Config.Ada_Compiler_Switches &
-        ("-gnatec=" & Aegis_Spark_Lib'Project_Dir & "gnat.adc",
-         "-gnat2022",
+        Profile_Switches &
+        ("-gnat2022",
          "-gnatW8",
          "-gnatwa",
          "-gnatwe",
          "-gnatw.X",
          "-gnatVa",
-         "-gnata",
+         "-gnato11",
          "-gnaty3aAbBcefhiIklnOprStux",
-         "-gnaty-d",
          "-gnatyM100",
+         "-ffunction-sections",
+         "-fdata-sections",
          "-fcallgraph-info=su,da",
-         "-fPIC");
-
-      for Default_Switches ("C") use
-        ("-std=c23",
-         "-O3",
-         "-g",
-         "-fPIC",
-         "-Wall",
-         "-Wextra",
-         "-Wpedantic",
-         "-Werror",
-         "-Wstrict-prototypes",
-         "-Wmissing-prototypes",
-         "-Wmissing-declarations",
-         "-Wold-style-definition",
-         "-Wbad-function-cast",
-         "-Wconversion",
-         "-Wsign-conversion",
-         "-Wdouble-promotion",
-         "-Wcast-qual",
-         "-Wcast-align",
-         "-Wwrite-strings",
-         "-Wformat=2",
-         "-Wformat-security",
-         "-Wnull-dereference",
-         "-Wshadow",
-         "-Wimplicit-fallthrough",
-         "-Wvla",
-         "-Wundef",
-         "-Wswitch-enum",
-         "-ftrivial-auto-var-init=zero");
+         "-fstack-usage",
+         "-Wstack-usage=4096",
+         "-gnatR2jms") &
+        Pic_Switches &
+        Target_Switches &
+        Sanitizer_Switches;
    end Compiler;
 
    package Prove is
       for Proof_Switches ("Ada") use
         ("--mode=all",
-         "--level=2",
          "--prover=cvc5,z3,altergo",
+         "--checks-as-errors=on",
+         "--proof-warnings=on",
          "--warnings=error",
          "--report=all",
          "-j0");

@@ -6,11 +6,11 @@ from typing import Literal
 
 TOOL_VERSION = "1.0.0"
 
-ADACORE_SPARK_UG_URL = (
-    "https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/index.html"
-)
-ADACORE_SPARK_RM_URL = (
-    "https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/index.html"
+ADACORE_SPARK_UG_URL = "https://docs.adacore.com/spark2014-docs/html/ug/index.html"
+ADACORE_SPARK_RM_URL = "https://docs.adacore.com/spark2014-docs/html/lrm/index.html"
+ACAA_ADA22_AMD1_URL = "http://www.ada-auth.org/standards/ada22_w_amd1.html"
+ACAA_ADA22_LRM_TOC_URL = (
+    "http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-TOC.html"
 )
 
 type TrackName = Literal[

@@ -5,121 +5,129 @@ all autonomous and human contributors to `aegis-spark`.
 
 ---
 
-## 1. System Architecture: NVIDIA Halos on IGX Thor FSI Pattern
+## 1. System Architecture: NVIDIA Halos on IGX Thor FSI & 4-Platform Matrix
 
-`aegis-spark` models the fundamental safety split of the **NVIDIA Halos** architecture on the **NVIDIA IGX Thor** SoC:
+`aegis-spark` models the fundamental safety split of the **NVIDIA Halos** architecture on the **NVIDIA IGX Thor** SoC
+across four supported execution platforms and bare-metal ARM64 PIL:
 
 1. **Untrusted AI Compute Domain (CCPLEX + Blackwell GPU)**:
-   - High-rate trajectory planners, foundation models (Isaac GR00T, VLA policies), and agent frameworks (Python 3.15,
-     `google-antigravity` SDK, ADK, C++23).
+   - High-rate trajectory planners, foundation models (Isaac GR00T, VLA policies), and agent frameworks (Python 3.15
+     `aegis_spark` package, `google-antigravity` SDK `v0.1.24`, ADK, and ISO C++23 `AegisSpark::aegis_spark_cpp`).
    - Cannot be formally certified to ASIL-D / SIL-3.
 2. **Deterministic Safety Supervisor Domain (Functional Safety Island / FSI)**:
    - Physically isolated lockstep cores executing a **Gold-proved SPARK Ada 2022** safety kernel (`Halos_Safety_Gate`,
-     `Halos_Watchdog`, `Halos_HSM`, `Halos_Kinematics`, `Halos_Mailbox`, `Uart0_Mmio`).
-   - Enforces zero heap allocation, bounded execution loops, monotonic watchdogs, and fail-safe latching
-     (`State_Fault_Estop`).
-3. **Dual-Tier Hardware Abstraction Layer (`Aegis.HAL.Registers`)**:
-   - **Tier 1 (Host SIL — `src/hal/host_sim/`)**: Sub-second native simulator using mock RAM registers on macOS
-     (`osx-arm64`) and Linux (`linux-64`, `linux-aarch64`).
-   - **Tier 2 (Target PIL — `src/hal/qemu_virt/` & `target/qemu-virt-aarch64/`)**: Bare-metal QEMU ARM64 (`-M virt`,
-     PL011 UART @ `16#0900_0000#`) verifying real MMIO and boot determinism alongside the `igx_thor` hardware layout
-     (`16#4000_1000#`).
+     `Halos_Watchdog`, `Halos_HSM`, `Halos_Kinematics`, `Halos_Mailbox`, `Uart0_Mmio`) behind an `alignas(128)` ISO C23
+     lock-free SPSC mailbox (`include/aegis_spark/`).
+   - Enforces zero heap allocation, bounded execution loops, monotonic watchdogs, `Potentially_Invalid` FFI ingress
+     validation, `Ghost => Static` zero-footprint proof specs, and fail-safe latching (`State_Fault_Estop`).
+3. **4-Platform & Bare-Metal HAL Matrix (`Aegis.HAL.Registers`)**:
+   - **Linux `x86_64`** (`linux-64` host SIL `src/hal/host_sim/` + cross-build host).
+   - **Linux `arm64 / aarch64`** (`linux-aarch64` native SIL + `cross-linux-aarch64` Clang 23 toolchain & `qemu-aarch64`
+     user-mode CTest emulation).
+   - **macOS Apple Silicon `arm64`** (`osx-arm64` native SIL + bare-metal/cross host, `128B` L2 cache-line alignment).
+   - **QNX `arm64 / aarch64`** (`src/hal/qnx_aarch64/` Neutrino HAL overlay, `qnx-aarch64` Clang 23 / `qcc` SDP 8.0
+     toolchain + `gnat_aarch64_elf` ZFP / GNAT Pro `aarch64-nto-qnx` hooks, and freestanding `qnx-aarch64-ci` gate).
+   - **Bare-Metal ARM64 PIL** (`src/hal/qemu_virt/` @ `16#0900_0000#` under `qemu-arm64` & `src/hal/igx_thor/` @
+     `16#4000_1000#`).
 
 ---
 
 ## 2. Non-Negotiable Core Invariants & Scoped Rules
 
-Detailed per-domain rules live in flat `.agents/rules/*.md` files (Antigravity 2.34.0 progressive disclosure; do not
-create subfolder `AGENTS.md` or `GEMINI.md` files below workspace root):
+Detailed per-domain rules live in flat `.agents/rules/*.md` files (progressive disclosure; do not create subfolder
+`AGENTS.md` or `GEMINI.md` files below workspace root):
 
 | Rule file | Trigger | Scope |
 | :--- | :--- | :--- |
-| `.agents/rules/spark-safety.md` | `glob` | SPARK Ada 2022 (`/ada-spark-pro`), Jorvik profile, Gold VCs (`gnatprove ^16.2.0`), MMIO & FFI |
-| `.agents/rules/c23-abi.md` | `glob` | ISO C23 (`/c-pro`), zero-heap real-time determinism, SPSC atomics, SPARK ABI layout parity |
-| `.agents/rules/cpp23.md` | `glob` | ISO C++23 (`/cpp-pro`), Google Test 1.18+, Google C++ Style, ASan/UBSan/TSan verification |
-| `.agents/rules/cmake.md` | `glob` | Modern CMake 4.5+ (`/cmake-pro`), Schema v11 presets, `FILE_SET`, CPS/SBOM, `gersemi` |
-| `.agents/rules/python.md` | `glob` | Python 3.15 (`/python-pro`), standalone `pixi.toml`, Ruff 23 families, `basedpyright` + `ty` |
+| `.agents/rules/spark-safety.md` | `glob` | Mode-gated SPARK (`/ada-spark-pro`) & Ada 2022 shells/AUnit (`/ada-pro`), Jorvik, Gold VCs, Zero-Trust FFI, `qnx_aarch64` HAL |
+| `.agents/rules/c23-abi.md` | `glob` | ISO C23 (`/c-pro`), `include/aegis_spark/*.h`, `alignas(128)` SPSC atomics, SPARK ABI parity |
+| `.agents/rules/cpp23.md` | `glob` | ISO C++23 (`/cpp-pro`), `aegis_spark.hpp` `std::expected` RAII facade, GoogleTest, Google Benchmark |
+| `.agents/rules/cmake.md` | `glob` | Modern CMake 4.5+ (`/cmake-pro`), Schema v11 4-platform presets, pure-Ada GPR, CPS/SPDX 3.0.1 SBOM |
+| `.agents/rules/python.md` | `glob` | Python 3.15 (`/python-pro`), `python/src/aegis_spark/`, 23-family Ruff, `basedpyright` + `ty` |
 
-### 2.1 SPARK Ada 2022 (`/ada-spark-pro`)
+### 2.1 SPARK Ada 2022 Kernel & Ada 2022 Outer Shells (`/ada-spark-pro`, `/ada-pro`)
 
-- **Ada Standard**: Explicit `pragma Ada_2022;` on all Ada units.
-- **Assurance Tiers (`gnatprove ^16.2.0`)**:
-  - **Silver Baseline**: 100% Absence of Run-Time Errors (AoRTE) mathematically proved across all units.
-  - **Gold Safety Gates**: 100% Functional safety contracts (`Pre`, `Post`, `Contract_Cases`, `Always_Terminates`)
-    mathematically proved (`--level=4 --prover=cvc5,z3,altergo --warnings=error`).
-- **SPARK Mode**: Package specifications (`.ads`) must declare `SPARK_Mode => On`. `SPARK_Mode => Off` is strictly
-  limited to thin FFI bodies (`.adb`).
-- **Memory & Concurrency Model**: `pragma Profile (Jorvik)` and zero dynamic heap allocation via `gnat.adc`.
+- **Ada Standard & OS-Split GNAT FSF 16**: Explicit `pragma Ada_2022;` (`-gnat2022`, never `-gnatI` or `-gnatX*`,
+  `Compiler'Local_Configuration_Pragmas`, `-fstack-usage`, `-gnatR2jms`) on all Ada units (`src/`, `target/`,
+  `tests/aunit/`), formatted via `gnatformat --no-subprojects --check` (`pixi run ada-format-check`). Linux
+  (`x86_64`/`aarch64`) selects `gnat_native=16.1.0 gprbuild=26.0.1` (`gnat-16.1.0-1+`); macOS `27.0+` `aarch64` requires
+  `gnat_native=16.2.0-pre0 gprbuild=26.0.1` (`gnat-16.2.0-pre0+`), paired with `gnatprove >= 16.2.0` and
+  `gnat_aarch64_elf >= 16.1.0` (`SPARK 25 + 26` cutoff; port-80 `http://www.ada-auth.org/...` LRM + canonical
+  `https://docs.adacore.com/spark2014-docs/html/{lrm,ug}/index.html`).
+- **Assurance Tiers (`gnatprove >= 16.2.0` + `spark-proof-verifier`)**:
+  - **Silver Baseline**: 100% Absence of Run-Time Errors (AoRTE) proved across all 4 HAL overlays.
+  - **Gold Safety Gates**: 100% Functional contracts (`Pre`, `Post`, `Contract_Cases`, `Always_Terminates`) proved under
+    `--mode=all --level=4 --prover=cvc5,z3,altergo --checks-as-errors=on --proof-warnings=on --warnings=error` and
+    audited via multi-level `gnatprove.out` + SARIF v2.1.0 (`verify_spark_contracts.py` / `audit_spark_proofs.py`).
+- **Zero-Trust FFI Ingress, `--  SAFETY:` & 3-Underscore Ghost Stripping**: Exported `Convention => C` entrypoints use
+  `Interfaces.C.C_bool`, explicit-width C enums, and raw `Interfaces.C.C_float` arrays with `Potentially_Invalid`
+  (including untrusted `in out` state structs where host callers hold memory), checking `'Valid` / `'Valid_Scalars`
+  before finite domain bounds, with `--  SAFETY:` within 3 lines above every escape hatch. All proof functions use
+  `with Ghost => Static` (zero `_*___ghost_*` / `___ghost_` symbols across ELF and Mach-O archives).
+- **Memory, 5-Property MMIO & Outer AUnit Sanitizers (`ada-idiom-verifier`)**: Kernel enforces
+  `pragma Profile (Jorvik)`, `Overflow_Mode (General => Strict, Assertions => Minimized)` (`-gnato11`),
+  `No_Finalization` + zero dynamic heap/secondary stack (`gnat.adc`), and `Full_Access_Only` MMIO registers using
+  SPARK's 5 volatile properties (`Async_Readers`, `Async_Writers`, `Effective_Reads`, `Effective_Writes`, `No_Caching`).
+  Outer `SPARK_Mode => Off` shells & `tests/aunit/` run under `/ada-pro` (`-gnata -gnateE -gnato13 -gnatVa`,
+  `Initialize_Scalars` + `-Sin`, `GNAT.Debug_Pools`, and standalone GCC `pixi run test-aunit-asan` with OS-aware
+  `detect_leaks=0` on macOS vs `1` on Linux).
 
-### 2.2 ISO C23 Leaf, ABI Boundary & C++23 Verification (`/c-pro`, `/cpp-pro`)
+### 2.2 ISO C23 Leaf, Public Headers & C++23 `std::expected` Facade (`/c-pro`, `/cpp-pro`)
 
-- **C23 Standard**: Pure ISO C23 (`-std=c23`, `__STDC_VERSION__ == 202311L`) compiled with LLVM Clang 23.1.6+ (Pixi) and
-  Apple Clang 21.0+. Use `nullptr`, `static constexpr`, `static_assert`, `<stdckdint.h>`, `[[nodiscard]]`, and `= {}`
-  zero initialization.
-- **Zero Heap & ABI Parity**: `malloc`, `calloc`, `realloc`, and `free` are forbidden on real-time and safety paths.
-  Every shared struct/enum must verify layout parity via `static_assert(sizeof(...) == ...)` and `offsetof(...)`.
-- **C++23 Google Test Suite (`tests/gtest/`)**: Compiled under `-std=c++23` following the Google C++ Style Guide
-  (`.clang-format` 80 columns, `PointerAlignment: Left`), `<cstdint>` fixed-width integer types,
-  `-fno-exceptions -fno-rtti` project defaults in `cmake/ProjectOptions.cmake`, and zero warnings under
-  `tests/gtest/.clang-tidy`.
+- **Public Headers (`include/aegis_spark/`)**: Namespaced dual-language headers (`aegis_spark.h`, `halos_mailbox.h`,
+  `halos_c_logger.h`, `detail/{abi_macros,stdbit_shim}.h`) with thin `src/*.h` shims and `[[nodiscard]] static inline`
+  `*_checked` C23 wrappers (never define `#define restrict __restrict` in C++).
+- **Zero Heap & `alignas(128)` ABI Parity**: Dynamic allocation (`malloc`/`free`) is forbidden on real-time paths.
+  `struct aegis_mailbox_channel` enforces `alignas(128)` (`sizeof == 2304`), and `struct halos_safety_envelope` carries
+  explicit `uint8_t reserved_pad[3]` (`sizeof == 28`).
+- **C++23 Facade, GTest & Benchmarks**: `include/aegis_spark/aegis_spark.hpp` (`AegisSpark::aegis_spark_cpp`) exposes
+  zero-heap `-fno-exceptions -fno-rtti` RAII + `std::expected<T, E>` wrappers (`RuntimeGuard`, `Watchdog`, `SafetyHsm`,
+  `KinematicsGate`, `ComposedSafetyGate`, `MailboxChannel`), verified by `tests/gtest/` and
+  `benchmarks/bench_halos_hotpath.cpp` under Google C++ Style (`.clang-format` 80 cols) and zero `clang-tidy` warnings.
 
-### 2.3 Modern CMake 4.5+ Build Orchestration (`/cmake-pro`)
+### 2.3 Modern CMake 4.5+ & 4-Platform Presets (`/cmake-pro`)
 
-- **Target-Based CMake 4.5+**: Enforce `cmake_diagnostic(SET CMD_NON_TARGET_DIRECTIVE SEND_ERROR)`,
-  `block(SCOPE_FOR VARIABLES POLICIES DIAGNOSTICS)`, `FILE_SET HEADERS`, Common Package Specification (`PACKAGE_INFO`),
-  and SPDX 3.0.1 `SBOM`. Never use `FetchContent` or global directory directives.
-- **Presets Interface (`CMakePresets.json` Schema v11)**: Pinned at Schema v11 for VS Code / Antigravity
-  `ms-vscode.cmake-tools` compatibility, built on `base` + `pixi-base`. Presets include `host-sim-debug`,
-  `host-sim-asan`, `host-release`, `qemu-arm64`, `dev-debug`, `ci-debug`, `dev-release`, and `ci-tsan`.
-- **Compilation Database & Formatting**: Exported out-of-source (`build/host-sim-debug/compile_commands.json`). Format
-  CMake files via `pixi run cmake-format` (`gersemi` in isolated `cmake-fmt` env; `.gersemirc`: indent 4, width 100).
+- **Pure-Ada GPR + Out-of-Source CMake**: `aegis_spark_lib.gpr` compiles pure Ada (`Languages => ("Ada")`) isolated per
+  preset via `-XAEGIS_BUILD_ROOT=${CMAKE_CURRENT_BINARY_DIR}/spark`; CMake compiles 100% of C23 and C++23 and exports
+  clean Common Package Specification (`PACKAGE_INFO`) and SPDX 3.0.1 `SBOM` metadata (`AegisSpark::*`).
+- **Canonical Schema v11 Presets (`CMakePresets.json`)**: `dev-debug`, `ci-debug` (ASan+UBSan), `dev-release`, `ci-tsan`
+  (TSan), `sysroot-release`, `qemu-arm64`, `cross-linux-aarch64`, `qnx-aarch64`, and `qnx-aarch64-ci`. `.clangd` and
+  `run_clang_tidy.py` resolve `build/dev-debug/compile_commands.json` (fallback `build/ci-debug`).
 
-### 2.4 Python 3.15 Tooling & Simulation (`/python-pro`)
+### 2.4 Python 3.15 Package, Antigravity Customizations & Tooling (`/python-pro`)
 
-- **Manifest Split**: Workspace environments, native compilers, and tasks live in standalone `pixi.toml`
-  (`requires-pixi = ">=0.84.2"`, default `python >=3.15.2,<3.16`, isolated `cmake-fmt` env on `python >=3.14.10,<3.15`
-  for `gersemi`); PEP 621/735 (`uv_build`) and tool configs live in `pyproject.toml`. Run every command via `pixi run`.
-- **Typing & Audits**: Use native PEP 649 deferred annotations (`TID251` bans `from __future__ import annotations`).
-  Pass both `basedpyright` (`strict`) and `ty check` (`pixi run typecheck`), plus `deptry` and `pip-audit`
-  (`pixi run audit`), without unapproved suppressions.
-- **Formatting & Linting**: Google Python Style Guide via `ruff` (`target-version = "py315"`, `line-length = 88`,
-  `quote-style = "double"`, 23 rule families, `RUF201` full rule names in ignores). Format TOML with `tombi`
-  (`pixi run format-toml`) and Markdown with `rumdl` (`120` columns GFM).
-- **SPARK & Polyglot TDD Practice Plugin (`.agents/plugins/spark-practice/`)**: Workspace Antigravity plugin exposing
-  `/spark-tdd-coach` alongside `pixi run spark-practice` (`scripts/tools/spark_practice.py`) to scaffold and verify
-  OS-agnostic physical robotics and autonomous vehicle katas across `spark`, `spark-c23`, `spark-cpp23`, and
-  `spark-c23-cpp23` inside gitignored `.agents/scratch/spark_practice/`.
+- **Installable Package (`python/src/aegis_spark/`)**: Packaged via `uv_build` (`module-root = "python/src"`,
+  `module-name = "aegis_spark"`, `py.typed`, CLI `aegis-planner-demo`), while standalone `pixi.toml` manages conda/PyPI
+  lockfiles and `pixi run` tasks (`cmake-fmt` isolated on Python 3.14 for `gersemi`).
+- **128B FFI & SDK v0.1.24 Planner**: `aegis_spark.ffi` allocates 128-byte aligned mailboxes via
+  `allocate_aligned_mailbox()` and rejects sanitizer/cross binaries (`asan`, `tsan`, `ci-debug`, `ci-tsan`, `qnx`,
+  `cross`, `qemu`) in `locate_shared_library()`. `aegis_spark.planner` defaults to zero-credential `--backend offline`
+  and supports opt-in live `google-antigravity` `v0.1.24` (`--backend gemini | litert | local-openai`).
+- **Quality & Customizations**: Enforce PEP 649 annotations (`TID251`), 23-family Ruff (`RUF201` full rule names),
+  strict `basedpyright` + `ty check`, `deptry` + `pip-audit`, `tombi`, `rumdl` (120 cols), and `.agents/skills.json`
+  exposing `/spark-tdd-coach` (`.agents/plugins/spark-practice/`).
 
 ---
 
 ## 3. Collaboration & Lifecycle Protocol (`/github-flow-lifecycle`)
 
-All modifications must follow the GitHub Flow lifecycle:
-
-1. **GitHub Issue**: Every task must be linked to an open GitHub issue.
-2. **Branch Isolation**: Work on a dedicated branch (`feat/<issue>-<slug>`, `fix/<issue>-<slug>`, or
-   `chore/<issue>-<slug>`), never directly on `main`.
-3. **Local Pre-Commit & CI Verification**: Run `pixi run prek` (`prek run --all-files --show-diff-on-failure`),
-   `pixi run audit`, and `pixi run ci` locally before pushing.
-4. **Pull Request**: Open a PR referencing the issue (`Closes #<issue>`) with reproducible verification logs.
-5. **Remote CI Gate**: Required status checks `Lint, Hygiene & C23 Clang-Tidy` (`ubuntu-latest`) and
-   `SPARK Gold Proof & Verification (${{ matrix.os }})` (`ubuntu-latest`, `ubuntu-24.04-arm`, `macos-latest`) must pass
-   before merge. Pin all GitHub Actions and remote pre-commit hooks to 40-char commit SHAs.
+1. **GitHub Issue & Branch Isolation**: Link every task to an open issue on `feat|fix|chore/<issue>-<slug>` (never push
+   directly to `main`).
+2. **Local Verification Gates**: Run `pixi run prek`, `pixi run audit`, and `pixi run ci` locally before pushing (never
+   pass `--no-verify`).
+3. **Pull Request & Remote CI**: Reference `Closes #<issue>` with reproducible verification logs; all SHA-pinned GitHub
+   Actions checks (`Lint, Hygiene & C23 Clang-Tidy`, `SPARK Gold Proof & Verification`, `Cross-Compilation & Packaging`)
+   must pass before merge.
 
 ---
 
 ## 4. Workspace Hygiene & Security Guardrails
 
-- **Cross-Platform Portability**: Never commit `alire/` (including `alire/alire.lock`), `config/`, `obj/`, `bin/`,
-  `lib/`, `build/`, `.pixi/`, or `.als-alire`. `alire/alire.lock` pins host-specific binary tarballs (`aarch64-darwin`
-  vs. `x86_64-linux` vs. `aarch64-linux`).
-- **Zero Hardcoded Paths**: Never commit machine-specific paths (`/Users/...`, `/Library/Developer/...`, `/home/...`).
-- **Deletion Safety**: Never create files or folders named `~` or containing `~` or `$` (including `CCACHE_DIR`).
-  Automated scripts must not run unconstrained `rm -rf`.
-- **Secret Hygiene**: Zero hardcoded credentials, tokens, or Google API keys (`AIza...`), enforced by `gitleaks` and
+- **Cross-Platform Portability**: Never commit `alire/`, `config/`, `obj/`, `bin/`, `lib/`, `build/`, `.pixi/`,
+  `*.sarif`, or `.als-alire`, and never hardcode machine paths (`/Users/...`, `/Library/Developer/...`, `/home/...`).
+- **Deletion & Secret Safety**: Never create paths containing `~` or `$` or run unconstrained `rm -rf`. Keep
+  `[extend] useDefault = true` in `.gitleaks.toml` and zero credentials/keys (`AIza...`), enforced by `gitleaks` and
   `agent_ci_hygiene.py`.
-- **Antigravity 2.34.0 Rule Hygiene**: Ephemeral agent directories and scratch files (`.agents/teamwork/`,
-  `.agents/scratch/`, `.agents/swarm/`, `.gemini/`, `.antigravity/`, `/TEST_INFRA.md`, `/TEST_READY.md`,
-  `/ORIGINAL_REQUEST.md`, `/PROJECT.md`, `/AGENT.md`, `/GEMINI.md`, `/CLAUDE.md`) are gitignored and must never be
-  tracked. Keep `AGENTS.md` and every flat `.agents/rules/*.md` file strictly under `24,000` bytes inside the
-  `20,000`-token `defaultRulesBudget`.
+- **Context Budget Hygiene**: Ephemeral agent scratch paths (`.agents/scratch/`, `.agents/swarm/`, `.agents/teamwork/`,
+  `.gemini/`, `.antigravity/`, `/TEST_INFRA.md`, `/PROJECT.md`, `/AGENT.md`, `/GEMINI.md`, `/CLAUDE.md`) must stay
+  gitignored. Keep `AGENTS.md`, every `.agents/rules/*.md`, and every `SKILL.md` strictly `< 24,000` bytes.

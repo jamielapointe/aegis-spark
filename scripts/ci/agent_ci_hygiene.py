@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Repository Hygiene, Manifest, and Antigravity 2.34.0 Rules Verifier for aegis-spark.
+"""Repository Hygiene, Manifest, Secret-Scanner, and Antigravity Customization Verifier.
 
 Enforces:
 1. Deletion safety: Verifies no files/directories named '~', containing '~',
@@ -10,19 +10,23 @@ Enforces:
    build/, .pixi/, .cache/), or forbidden root scratch/rules files (AGENT.md, GEMINI.md,
    CLAUDE.md, TEST_INFRA.md, TEST_READY.md, ORIGINAL_REQUEST.md, PROJECT.md) are tracked
    or leaked into src/.
-3. Code & manifest layout: Verifies canonical repository layout (src/, tests/python/,
-   scripts/ci/, .agents/rules/, cmake/, .github/workflows/), standalone pixi.toml +
-   PEP 621/735 pyproject.toml (no embedded [tool.pixi], no dual uv.lock + pixi.lock).
-4. Antigravity 2.34.0 rules hygiene: Verifies every .agents/rules/*.md file stays flat,
-   < 24,000 bytes, and declares valid YAML frontmatter (trigger, description, and globs
-   when trigger == 'glob').
-5. Secret hygiene: Verifies zero leaked API keys or credentials exist across Ada, C, C++,
-   Python, JSON/JSONC, YAML, TOML, Markdown, and shell files.
-6. Case collision safety: Verifies no two paths under obj/ or bin/ differ solely by case
-   (macOS APFS guard).
+3. Code & manifest layout: Verifies canonical repository layout (include/aegis_spark/,
+   src/, python/src/aegis_spark/, tests/python/, scripts/ci/, .agents/rules/,
+   .agents/skills.json, SECURITY.md, CONTRIBUTING.md, cmake/, .github/workflows/),
+   standalone pixi.toml + PEP 621/735 pyproject.toml (no embedded [tool.pixi],
+   no dual uv.lock + pixi.lock), and .gitleaks.toml [extend] useDefault = true.
+4. Antigravity rules & skills byte-budget hygiene: Verifies AGENTS.md, every flat
+   .agents/rules/*.md file, and every .agents/**/SKILL.md file stays strictly
+   < 24,000 bytes, and rules declare valid YAML frontmatter (trigger, description,
+   and globs when trigger == 'glob').
+5. Secret hygiene: Verifies zero leaked API keys or credentials exist across Ada, C,
+   C++, Python, JSON/JSONC, YAML, TOML, Markdown, and shell files.
+6. Case collision safety: Verifies no two paths under obj/ or bin/ differ solely by
+   case (macOS APFS guard).
 """
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -36,7 +40,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 GOOGLE_API_KEY_PATTERN = re.compile(r"AIza[0-9A-Za-z\-_]{35}")
 
-MAX_RULE_FILE_BYTES = 24_000
+MAX_CUSTOMIZATION_FILE_BYTES = 24_000
+MAX_RULE_FILE_BYTES = MAX_CUSTOMIZATION_FILE_BYTES
 VALID_RULE_TRIGGERS: frozenset[str] = frozenset({
     "always_on",
     "glob",
@@ -119,7 +124,6 @@ def check_agent_and_build_hygiene(root: Path) -> list[str]:
         if (root / dir_name).exists()
     )
 
-    # Single-lockfile invariant: never mix uv.lock and pixi.lock in the same repository
     if (root / "uv.lock").exists() and (
         (root / "pixi.toml").exists() or (root / "pixi.lock").exists()
     ):
@@ -127,7 +131,6 @@ def check_agent_and_build_hygiene(root: Path) -> list[str]:
             "Single-lockfile invariant violation: 'uv.lock' must not exist alongside 'pixi.toml'/'pixi.lock'."
         )
 
-    # Verify no stray compiler or binder artifacts leaked into src/
     src_dir = root / "src"
     if src_dir.is_dir():
         forbidden_src_suffixes = {
@@ -149,7 +152,6 @@ def check_agent_and_build_hygiene(root: Path) -> list[str]:
             and (p.suffix in forbidden_src_suffixes or p.name.startswith("b__"))
         )
 
-    # Check git tracked files if git repository is initialized
     git_dir = root / ".git"
     if git_dir.exists():
         git_bin = shutil.which("git") or "/usr/bin/git"
@@ -278,8 +280,87 @@ def check_secret_hygiene(root: Path) -> list[str]:
     return violations
 
 
+def check_gitleaks_config(root: Path) -> list[str]:
+    """Verify ``.gitleaks.toml`` exists and preserves built-in Gitleaks default rules.
+
+    Without ``[extend] useDefault = true``, a custom ``.gitleaks.toml`` disables
+    100% of built-in Gitleaks secret detection rules.
+
+    Args:
+        root: Repository root path.
+
+    Returns:
+        List of ``.gitleaks.toml`` configuration violations.
+    """
+    gitleaks_path = root / ".gitleaks.toml"
+    if not gitleaks_path.is_file():
+        return ["Required configuration file missing: .gitleaks.toml"]
+
+    try:
+        data = tomllib.loads(gitleaks_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as err:
+        return [f"Failed to parse .gitleaks.toml: {err}"]
+
+    extend_tbl = data.get("extend")
+    if not isinstance(extend_tbl, dict):
+        return [
+            ".gitleaks.toml must declare '[extend]' with 'useDefault = true' so built-in "
+            "secret detection rules remain active."
+        ]
+
+    extend_dict = cast("dict[str, object]", extend_tbl)
+    if extend_dict.get("useDefault") is not True:
+        return [
+            ".gitleaks.toml [extend].useDefault must be true (got "
+            f"{extend_dict.get('useDefault')!r})."
+        ]
+
+    return []
+
+
+def _check_skills_json(root: Path) -> list[str]:
+    """Validate ``.agents/skills.json`` syntax and path entries.
+
+    Returns:
+        List of ``.agents/skills.json`` validation violation strings.
+    """
+    skills_json = root / ".agents" / "skills.json"
+    if not skills_json.is_file():
+        return ["Required Antigravity skills manifest missing: .agents/skills.json"]
+
+    try:
+        raw_obj: object = json.loads(skills_json.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as err:
+        return [f"Failed to parse .agents/skills.json: {err}"]
+
+    if not isinstance(raw_obj, dict):
+        return [".agents/skills.json must be a JSON object."]
+
+    data = cast("dict[str, object]", raw_obj)
+    entries = data.get("entries")
+    if not isinstance(entries, list) or not entries:
+        return [".agents/skills.json must define a non-empty 'entries' list."]
+
+    violations: list[str] = []
+    for entry in cast("list[object]", entries):
+        if not isinstance(entry, dict):
+            violations.append(".agents/skills.json entry must be an object.")
+            continue
+        entry_dict = cast("dict[str, object]", entry)
+        rel_path = entry_dict.get("path")
+        if not isinstance(rel_path, str) or not rel_path.strip():
+            violations.append(".agents/skills.json entry missing non-empty 'path'.")
+            continue
+        target_dir = root / rel_path
+        if not target_dir.is_dir():
+            violations.append(
+                f".agents/skills.json entry path does not exist: {rel_path}"
+            )
+    return violations
+
+
 def check_directory_layout(root: Path) -> list[str]:
-    """Verify canonical project directory layout and standalone Pixi/PEP 621 manifests.
+    """Verify canonical project directory layout, governance docs, and manifests.
 
     Args:
         root: Repository root path to check.
@@ -288,8 +369,9 @@ def check_directory_layout(root: Path) -> list[str]:
         List of directory and manifest layout violations.
     """
     required_dirs = [
+        root / "include" / "aegis_spark",
         root / "src",
-        root / "simulation" / "agent_planner_demo",
+        root / "python" / "src" / "aegis_spark",
         root / "tests" / "python",
         root / "scripts" / "ci",
         root / ".github" / "workflows",
@@ -303,11 +385,15 @@ def check_directory_layout(root: Path) -> list[str]:
         root / "gnat.adc",
         root / "pixi.toml",
         root / "pyproject.toml",
-        root / "simulation" / "agent_planner_demo" / "py.typed",
+        root / "python" / "src" / "aegis_spark" / "py.typed",
         root / "CMakeLists.txt",
         root / "CMakePresets.json",
         root / ".gersemirc",
         root / "AGENTS.md",
+        root / "README.md",
+        root / "SECURITY.md",
+        root / "CONTRIBUTING.md",
+        root / ".agents" / "skills.json",
         root / ".clangd",
         root / ".clang-format",
         root / ".clang-tidy",
@@ -326,6 +412,11 @@ def check_directory_layout(root: Path) -> list[str]:
         for req in required_files
         if not req.exists() or not req.is_file()
     )
+
+    if (root / ".agents" / "skills.json").is_file():
+        violations.extend(_check_skills_json(root))
+
+    violations.extend(check_gitleaks_config(root))
 
     pyproject_path = root / "pyproject.toml"
     if pyproject_path.is_file():
@@ -423,8 +514,50 @@ def _parse_simple_yaml_frontmatter(raw_block: str) -> dict[str, str | list[str]]
     return parsed
 
 
+def check_customization_byte_budgets(root: Path) -> list[str]:
+    """Verify ``AGENTS.md`` and every ``.agents/**/SKILL.md`` stay < 24,000 bytes.
+
+    Args:
+        root: Repository root path to inspect.
+
+    Returns:
+        List of byte-budget violation messages.
+    """
+    violations: list[str] = []
+    excluded_parts = {"scratch", "swarm", "teamwork", "tmp"}
+
+    targets: list[Path] = []
+    agents_md = root / "AGENTS.md"
+    if agents_md.is_file():
+        targets.append(agents_md)
+
+    agents_dir = root / ".agents"
+    if agents_dir.is_dir():
+        for skill_md in sorted(agents_dir.rglob("SKILL.md")):
+            rel_parts = skill_md.relative_to(agents_dir).parts
+            if any(part in excluded_parts for part in rel_parts):
+                continue
+            if skill_md.is_file():
+                targets.append(skill_md)
+
+    for doc_path in targets:
+        rel_path = doc_path.relative_to(root)
+        try:
+            size_bytes = len(doc_path.read_bytes())
+        except OSError as err:
+            violations.append(f"{rel_path}: Failed to read customization file: {err}")
+            continue
+        if size_bytes >= MAX_CUSTOMIZATION_FILE_BYTES:
+            violations.append(
+                f"{rel_path}: Exceeds Antigravity {MAX_CUSTOMIZATION_FILE_BYTES:,}-byte "
+                f"context budget ({size_bytes:,} bytes)."
+            )
+
+    return violations
+
+
 def check_rules_frontmatter(root: Path) -> list[str]:
-    """Validate Antigravity 2.34.0 .agents/rules/*.md frontmatter and byte-budget invariants.
+    """Validate ``.agents/rules/*.md`` frontmatter and 24,000-byte budget invariants.
 
     Args:
         root: Repository root path to inspect.
@@ -432,14 +565,15 @@ def check_rules_frontmatter(root: Path) -> list[str]:
     Returns:
         List of rule frontmatter or byte-limit violation messages.
     """
-    violations: list[str] = []
+    violations: list[str] = list(check_customization_byte_budgets(root))
     rules_dir = root / ".agents" / "rules"
     if not rules_dir.is_dir():
         return violations
 
     rule_files = sorted(rules_dir.rglob("*.md"))
     if not rule_files:
-        return ["No rule files (*.md) found under .agents/rules/"]
+        violations.append("No rule files (*.md) found under .agents/rules/")
+        return violations
 
     for rule_file in rule_files:
         rel_path = rule_file.relative_to(root)
@@ -463,7 +597,7 @@ def check_rules_frontmatter(root: Path) -> list[str]:
         lines = text.splitlines()
         if not lines or lines[0].strip() != "---":
             violations.append(
-                f"{rel_path}: Missing Antigravity 2.34.0 YAML frontmatter opening '---' on line 1."
+                f"{rel_path}: Missing Antigravity YAML frontmatter opening '---' on line 1."
             )
             continue
 

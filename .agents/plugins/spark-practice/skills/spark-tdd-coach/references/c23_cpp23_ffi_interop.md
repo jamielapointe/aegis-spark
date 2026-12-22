@@ -5,10 +5,13 @@ supervisors directly with ISO C23 (`-std=c23`) real-time telemetry drivers and I
 (`-std=c++23 -fno-exceptions -fno-rtti`) robotics executives without serialization, heap allocation, or undefined
 cross-language stack unwinding.
 
-All rules align with the live AdaCore Wave **SPARK `28.0w`** User's Guide and Reference Manual
-([SPARK RM 14.20 Annex B](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/the-standard-library.html#interface-to-other-languages-annex-b),
-[SPARK UG 5.5.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#aspect-potentially-invalid),
-[SPARK UG 7.4.7](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/how_to_write_subprogram_contracts.html#writing-contracts-on-imported-subprograms)).
+All rules align with the canonical AdaCore **SPARK 2014** Reference Manual and User's Guide under the
+**GNAT FSF 16 (`SPARK 25 + SPARK 26`)** language cutoff and port-80 ACAA **ISO Ada 2022 + 2025 Amd. 1** LRM
+([SPARK RM 14.20 Annex B](https://docs.adacore.com/spark2014-docs/html/lrm/the-standard-library.html#interface-to-other-languages-annex-b),
+[SPARK UG 5.5.5](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#aspect-potentially-invalid),
+[SPARK UG 7.4.7](https://docs.adacore.com/spark2014-docs/html/ug/en/source/how_to_write_subprogram_contracts.html#writing-contracts-on-imported-subprograms),
+[ACAA LRM B.3](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-B-3.html) — plain `http://` port 80 only; never
+`https://`, skip `RM-0-4.html`/`AA-0-4.html`, never follow `class="Honey"` links).
 
 ---
 
@@ -29,7 +32,7 @@ Stand-Alone SPARK Ada 2022 static library (`lib...a`):
                                             v
 +---------------------------------------------------------------------------------------+
 | Layer 1: SPARK C ABI Ingress Wrapper (`Export => True, Convention => C`)              |
-| - Marks untrusted inputs `Potentially_Invalid` (SPARK 28.0w UG 5.5.5 / RM 13.9.1)     |
+| - Marks untrusted inputs & `in out` state `Potentially_Invalid` (SPARK 26 RM 13.9.1)  |
 | - Rejects `nullptr` (in C23 inline shim / address check) and checks `'Valid` /        |
 |   `'Valid_Scalars` on all incoming IEEE-754 floats, integers, and fixed-width enums   |
 +-------------------------------------------+-------------------------------------------+
@@ -68,9 +71,9 @@ C++23 outside `int`):
 | `Interfaces.C.C_bool` | `bool` | `bool` | 1-byte C23/C++23 boolean (`0` or `1`; check `'Valid` on ingress!) |
 
 > [!TIP]
-> For read-only NUL-terminated C strings passed across diagnostic boundaries without heap copies, SPARK `28.0w` provides
-> `SPARK.C.Strings` in `SPARKlib`
-> ([SPARK UG 5.11.12](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/spark_libraries.html#c-strings-interface)).
+> For read-only NUL-terminated C strings passed across diagnostic boundaries without heap copies, SPARK 2014 (`FSF 16`)
+> provides `SPARK.C.Strings` in `SPARKlib`
+> ([SPARK UG 5.11.12](https://docs.adacore.com/spark2014-docs/html/ug/en/source/spark_libraries.html#c-strings-interface)).
 > On real-time 1 kHz control loops, avoid C strings altogether—use fixed-width numeric fault codes!
 
 ### 2.2 Fixed-Width Enumeration Parity
@@ -78,7 +81,7 @@ C++23 outside `int`):
 In C11/C17, `enum` underlying width was compiler-chosen. ISO C23 introduces explicit fixed-width enum underlying types
 (`enum gate_status : int32_t`), which pair 1-to-1 with Ada enumeration representation clauses and explicit `'Size`
 aspects
-([SPARK RM 13.4](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/representation-issues.html#enumeration-representation-clauses)):
+([SPARK RM 13.4](https://docs.adacore.com/spark2014-docs/html/lrm/representation-issues.html#enumeration-representation-clauses)):
 
 ```ada
 --  SPARK Ada 2022: Exact 32-bit signed-compatible C enum representation
@@ -114,9 +117,10 @@ enum gate_status : int32_t {
 static_assert(sizeof(enum gate_status) == 4U, "ABI requires 32-bit gate_status");
 ```
 
-*(Note: When binding an 8-bit enum `with Convention => C, Size => 8;`, wrap the Ada type declaration in
-`pragma Warnings (Off, "the size of enums in C is implementation-defined");` ... `pragma Warnings (On, ...);` because
-legacy C99 enums defaulted to `int`, whereas C23 `enum state : uint8_t` guarantees 1 byte.)*
+*(Note: When binding an 8-bit enum `with Convention => C, Size => 8;`, precede
+`pragma Warnings (Off, "the size of enums in C is implementation-defined");` with a `--  SAFETY:` rationale comment
+within 3 lines above it and re-enable via `pragma Warnings (On, ...);` because legacy C99 enums defaulted to `int`,
+whereas C23 `enum state : uint8_t` guarantees 1 byte.)*
 
 ### 2.3 Zero-Copy Array & Record Layout Parity (`Convention => C` + `static_assert`)
 
@@ -141,7 +145,7 @@ is
    type Dof_Index is range 0 .. Dof_Count - 1;
 
    type Raw_Float_Array is array (Dof_Index) of C_float
-      with Convention => C;
+      with Convention => C, Size => 192, Component_Size => 32;
 
    type Raw_Joint_Cmd is record
       Timestamp_Ns      : Unsigned_64;
@@ -152,6 +156,13 @@ is
       with Convention => C,
            Size       => 40 * 8,
            Alignment  => 8;
+
+   for Raw_Joint_Cmd use record
+      Timestamp_Ns      at 0  range 0 .. 63;
+      Desired_Torque_Nm at 8  range 0 .. 191;
+      Sequence_Id       at 32 range 0 .. 31;
+      Reserved_Pad      at 36 range 0 .. 31;
+   end record;
 end Fsi_Abi_Types;
 ```
 
@@ -197,18 +208,20 @@ initialized, in-range, finite scalar values. Across an `Export => True, Conventi
 
 1. A buggy C23/C++23 planner or corrupted DMA buffer can pass IEEE-754 `NaN`, `+Inf`, `-Inf`, `-9999.0F` (violating
    `range -500.0 .. 500.0`), an invalid enum bit pattern (`99` cast to `enum gate_state`), or `nullptr`.
-2. In SPARK `28.0w`, if a parameter does **not** carry `Potentially_Invalid`, `gnatprove` assumes its bits already
-   satisfy its subtype constraint—meaning an unguarded read of `NaN` from C causes undefined reasoning or raises a
-   runtime `Constraint_Error` under `-gnatVa` across the C stack!
+2. In SPARK 2014 (`SPARK 26` / FSF 16), if a parameter does **not** carry `Potentially_Invalid`, `gnatprove` assumes its
+   bits already satisfy its subtype constraint—meaning an unguarded read of `NaN` from C causes undefined reasoning or
+   raises a runtime `Constraint_Error` under `-gnatVa` across the C stack!
 
 ### 3.2 Complete 2-Layer Ingress Implementation (`Potentially_Invalid` + `'Valid`)
 
 Separate the **Pure Gold-Proved SPARK Core** (which enjoys clean, assumption-free constrained types and rich
-`Contract_Cases`) from the **C ABI Ingress Wrapper** (which marks foreign inputs `with Potentially_Invalid` per
-[SPARK UG 5.5.5](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/specification_features.html#aspect-potentially-invalid)
-and
-[RM 13.9.1](https://docs.adacore.com/live/wave/spark2014/html/spark2014_rm/representation-issues.html#data-validity),
-checks `'Valid` / `'Valid_Scalars`, and fails closed on corrupt bits):
+`Contract_Cases`) from the **Zero-Trust C ABI Ingress Wrapper** (which types untrusted C float arrays as raw
+`Interfaces.C.C_float`, marks both untrusted `in out` state structs and ingress packets `with Potentially_Invalid` per
+[SPARK UG 5.5.5](https://docs.adacore.com/spark2014-docs/html/ug/en/source/specification_features.html#aspect-potentially-invalid),
+[SPARK RM 13.9.1](https://docs.adacore.com/spark2014-docs/html/lrm/representation-issues.html#data-validity), and
+[ACAA LRM 13.9.2](http://www.ada-auth.org/standards/22rm_w_amd1/html/RM-13-9-2.html), checks `'Valid` / `'Valid_Scalars`
+**before** finite range checks so `600.0F` reports `Gate_Err_Limit_Exceeded` rather than `Gate_Err_Non_Finite_Input`,
+and fails closed on corrupt bits):
 
 ```ada
 --  Specification (fsi_torque_gate.ads)
@@ -228,14 +241,16 @@ is
    subtype Safe_Torque_Nm is C_float range -Max_Torque_Nm .. Max_Torque_Nm;
    subtype Limit_Torque_Nm is C_float range 0.0 .. Max_Torque_Nm;
 
+   --  Raw unconstrained C23 FFI float array so 'Valid tests IEEE-754 finiteness only
+   type Raw_Torque_Array is array (Dof_Index) of C_float
+      with Convention => C, Size => 192, Component_Size => 32;
    type Safe_Torque_Array is array (Dof_Index) of Safe_Torque_Nm
-      with Convention => C;
+      with Convention => C, Size => 192, Component_Size => 32;
    type Limit_Torque_Array is array (Dof_Index) of Limit_Torque_Nm
-      with Convention => C;
+      with Convention => C, Size => 192, Component_Size => 32;
 
    type Gate_State is (State_Init, State_Active, State_Fault_Estop)
-      with Convention => C;
-   for Gate_State'Size use 32;
+      with Convention => C, Size => 32;
    for Gate_State use (State_Init => 0, State_Active => 1, State_Fault_Estop => 2);
 
    type Gate_Status is
@@ -245,8 +260,7 @@ is
       Gate_Err_Stale_Heartbeat,
       Gate_Err_Non_Finite_Input,
       Gate_Err_Limit_Exceeded)
-      with Convention => C;
-   for Gate_Status'Size use 32;
+      with Convention => C, Size => 32;
    for Gate_Status use
      (Gate_Ok                   => 0,
       Gate_Err_Null_Ptr         => 1,
@@ -259,17 +273,32 @@ is
       Max_Abs_Torque : Limit_Torque_Array;
       State          : Gate_State;
    end record
-      with Convention => C;
+      with Convention => C, Size => 224, Alignment => 4;
+
+   for Safety_Envelope use record
+      Max_Abs_Torque at 0  range 0 .. 191;
+      State          at 24 range 0 .. 31;
+   end record;
+
+   type Raw_Joint_Cmd is record
+      Timestamp_Ns   : Unsigned_64;
+      Desired_Torque : Raw_Torque_Array;
+   end record
+      with Convention => C, Size => 256, Alignment => 8;
+
+   for Raw_Joint_Cmd use record
+      Timestamp_Ns   at 0 range 0 .. 63;
+      Desired_Torque at 8 range 0 .. 191;
+   end record;
 
    type Joint_Cmd is record
       Timestamp_Ns   : Unsigned_64;
       Desired_Torque : Safe_Torque_Array;
-   end record
-      with Convention => C;
+   end record;
 
    function Is_Zero_Torque (Arr : Safe_Torque_Array) return Boolean is
      (for all J in Dof_Index => Arr (J) = 0.0)
-      with Ghost;
+      with Ghost => Static;
 
    --  LAYER 2: Pure Gold-Proved SPARK Core (called only with validated SPARK types)
    procedure Intercept_Core
@@ -288,16 +317,18 @@ is
                        else
                          Is_Zero_Torque (Safe_Out));
 
-   --  LAYER 1: Exported C ABI Ingress Wrapper (untrusted foreign bit patterns!)
+   --  LAYER 1: Exported Zero-Trust C ABI Ingress Wrapper (untrusted foreign bit patterns!)
    procedure C_Intercept_Joint_Cmd
      (Env      : in out Safety_Envelope;
-      Raw_Cmd  :        Joint_Cmd;
+      Raw_Cmd  :        Raw_Joint_Cmd;
       Now_Ns   :        Unsigned_64;
       Safe_Out :    out Safe_Torque_Array;
       Status   :    out Gate_Status)
       with Export              => True,
            Convention          => C,
            External_Name       => "fsi_spark_intercept_joint_cmd",
+           --  SAFETY: Zero-Trust C23 FFI ingress; both Env and Raw_Cmd reside in caller
+           --  memory and are checked with 'Valid_Scalars / 'Valid before domain conversion.
            Potentially_Invalid => (Env, Raw_Cmd),
            Global              => null,
            Always_Terminates,
@@ -310,11 +341,12 @@ end Fsi_Torque_Gate;
 --  Body excerpt for Layer 1 (fsi_torque_gate.adb)
    procedure C_Intercept_Joint_Cmd
      (Env      : in out Safety_Envelope;
-      Raw_Cmd  :        Joint_Cmd;
+      Raw_Cmd  :        Raw_Joint_Cmd;
       Now_Ns   :        Unsigned_64;
       Safe_Out :    out Safe_Torque_Array;
       Status   :    out Gate_Status)
    is
+      Clean_Torque : Safe_Torque_Array := [others => 0.0];
    begin
       Safe_Out := [others => 0.0];
 
@@ -333,10 +365,24 @@ end Fsi_Torque_Gate;
          return;
       end if;
 
-      --  2. Both Env and Raw_Cmd are now proved 100% valid; delegate to Gold Core!
+      --  2. Finite range check on raw C_float (maps 600.0F -> Gate_Err_Limit_Exceeded!)
+      for J in Dof_Index loop
+         if Raw_Cmd.Desired_Torque (J) not in Safe_Torque_Nm then
+            if Env.State = State_Active then
+               Env.State := State_Fault_Estop;
+            end if;
+            Status := Gate_Err_Limit_Exceeded;
+            return;
+         end if;
+         Clean_Torque (J) := Raw_Cmd.Desired_Torque (J);
+      end loop;
+
+      --  3. Both Env and Clean_Cmd are proved 100% valid; delegate to Gold Core!
       Intercept_Core
         (Env      => Env,
-         Cmd      => Raw_Cmd,
+         Cmd      =>
+           (Timestamp_Ns   => Raw_Cmd.Timestamp_Ns,
+            Desired_Torque => Clean_Torque),
          Now_Ns   => Now_Ns,
          Safe_Out => Safe_Out,
          Status   => Status);
@@ -374,7 +420,7 @@ hardware crypto/PMU register sequence), **never mark the `.ads` specification `S
 `gnatprove` to every SPARK unit that `with`s that package!
 
 Instead, follow
-[SPARK UG 7.4.7 (`28.0w`)](https://docs.adacore.com/live/wave/spark2014/html/spark2014_ug/en/source/how_to_write_subprogram_contracts.html#writing-contracts-on-imported-subprograms):
+[SPARK UG 7.4.7](https://docs.adacore.com/spark2014-docs/html/ug/en/source/how_to_write_subprogram_contracts.html#writing-contracts-on-imported-subprograms):
 
 1. **Specification (`.ads`)**: Keep **`with SPARK_Mode => On`**. Declare truthful `Global`, `Depends`,
    `Always_Terminates`, and `Post` contracts describing the C23 function's exact side-effect boundary.
@@ -409,8 +455,11 @@ pragma Ada_2022;
 with Interfaces.C; use Interfaces.C;
 
 package body Fsi_Crc32c
-   with SPARK_Mode => Off
+--  SAFETY: Minimal FFI wrapper isolating pure, zero-heap ISO C23 CRC-32C leaf call
+--  verified under Clang -std=c23 -Werror, clang-tidy, and ASan/UBSan.
+  with SPARK_Mode => Off
 is
+   --  SAFETY: Pure bounded-loop C23 leaf function reading exactly Len bytes with no globals.
    function C_Crc32c_Compute
      (Buf : Frame_Byte_Array;
       Len : size_t) return Unsigned_32
