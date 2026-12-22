@@ -75,8 +75,15 @@ project Aegis_Spark_Tests is
       "-gnaty3aAbBcefhiIklnOprStux",
       "-gnatyM100",
       "-fstack-usage",
-      "-Wstack-usage=16384",
       "-gnatR2jms");
+
+   Stack_Warning_Switches := ();
+   case Sanitizer_Mode is
+      when "none" =>
+         Stack_Warning_Switches := ("-Wstack-usage=16384");
+      when others =>
+         Stack_Warning_Switches := ();
+   end case;
 
    Profile_Switches := ();
    case Build_Profile is
@@ -124,7 +131,7 @@ project Aegis_Spark_Tests is
       end case;
 
       for Default_Switches ("Ada") use
-        Profile_Switches & Common_Ada_Switches & Sanitizer_Switches;
+        Profile_Switches & Common_Ada_Switches & Stack_Warning_Switches & Sanitizer_Switches;
 
       for Default_Switches ("C") use
         ("-std=c23",

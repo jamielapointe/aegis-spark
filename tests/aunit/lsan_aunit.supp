@@ -1,0 +1,7 @@
+# Upstream AUnit 26.0.0 (Alire MEMORY=std) retains Test_Suite, Test_Case
+# routine lists, Test_Results, and AUnit.Format strings until process exit.
+# Application/test heap safety remains enforced by LSan + GNAT.Debug_Pools.
+leak:aunit__
+leak:ada_containers__aunit_lists__
+leak:aegis_spark_suite__suite
+leak:aegis_spark_qnx_suite__suite
