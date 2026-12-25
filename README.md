@@ -1,5 +1,19 @@
 # Aegis-SPARK (`aegis-spark`)
 
+> [!WARNING]
+> **Repository Archived — Portfolio Consolidation**
+>
+> `jamielapointe/aegis-spark` is being archived under the 4-to-2 portfolio consolidation and is preserved in read-only
+> form for historical reference. Active development and migrated components continue across its three successor
+> repositories:
+>
+> - [`jamielapointe/lc_dsa_practice`](https://github.com/jamielapointe/lc_dsa_practice) — 14-module SPARK Ada 2022 katas
+>   & bare-metal ARM64 PL011 MMIO
+> - [`Panoptic-Huginn/talos-robotics`](https://github.com/Panoptic-Huginn/talos-robotics) — SPARK 2014 Gold Simplex CBF
+>   safety kernel & robotics simulation platform
+> - [`Panoptic-Huginn/mimir-agent-kit`](https://github.com/Panoptic-Huginn/mimir-agent-kit) — `pdf-notebook-splitter`
+>   skill & utility script
+
 [![Continuous Integration][ci-badge]][ci]
 [![OpenSSF Scorecard][scorecard-badge]][scorecard]
 [![License: MIT][license-badge]][license]
